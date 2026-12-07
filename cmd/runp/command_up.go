@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/urfave/cli/v2"
@@ -11,8 +12,19 @@ import (
 )
 
 func doUp(c *cli.Context) error {
-	if len(os.Args) == 1 {
-		return cli.ShowAppHelp(c)
+	file := resolveRunpfileArg(c)
+	if c.NArg() > 0 {
+		return exitErrorf(exitCodeArg, "runp up takes no arguments, got %q\n  → Flags must precede arguments; run `runp up --help` for usage", c.Args().First())
+	}
+	if len(os.Args) == 1 && !isURL(file) {
+		if _, err := os.Stat(file); err != nil {
+			// Bare "runp" outside a project: say what to do, briefly.
+			return exitErrorf(exitCodeLoad, "No Runpfile in this directory\n  → Create one with `runp init`, use --file to point to one, or see `runp --help`")
+		}
+	}
+	format, err := outputFormat(c)
+	if err != nil {
+		return err
 	}
 	runpfile, err := prepareRunpfile(c)
 	if err != nil {
@@ -22,12 +34,12 @@ func doUp(c *cli.Context) error {
 	executor := core.NewExecutor(runpfile)
 
 	if boolFromLineage(c, "dry-run", "n") {
-		return doDryRun(executor)
+		return doDryRun(executor, format)
 	}
 
 	ui.Debugf("Starting execution with Runpfile root: %s", runpfile.Root)
 	if err := executor.Start(); err != nil {
-		return exitErrorf(exitCodeExec, "Failed to execute Runpfile %s: %v", resolveRunpfileArg(c), err)
+		return exitErrorf(exitCodeExec, "✗ %v", err)
 	}
 	return nil
 }
@@ -81,39 +93,29 @@ func resolveVars(runpfile *core.Runpfile, userVars []string) error {
 	return nil
 }
 
-func doDryRun(executor *core.RunpfileExecutor) error {
+func doDryRun(executor *core.RunpfileExecutor, format string) error {
 	previews := executor.DryRunPreviews()
+	if format == outputJSON {
+		return printJSON(previews)
+	}
 	if len(previews) == 0 {
-		fmt.Fprintln(os.Stdout, "No units defined in Runpfile.")
+		ui.WriteLinef("No units defined in Runpfile")
 		return nil
 	}
-
-	nameW := len("NAME")
-	kindW := len("KIND")
+	ui.WriteLinef("Dry run: units that would start, in start order")
+	rows := make([][]string, 0, len(previews))
 	for _, p := range previews {
-		if len(p.Name) > nameW {
-			nameW = len(p.Name)
-		}
-		if len(p.Kind) > kindW {
-			kindW = len(p.Kind)
-		}
-	}
-
-	rowFmt := fmt.Sprintf("%%-%ds  %%-%ds  %%s\n", nameW, kindW)
-	header := fmt.Sprintf(rowFmt, "NAME", "KIND", "COMMAND")
-	sepLen := nameW + kindW + 2 + len("COMMAND")
-	sep := strings.Repeat("-", sepLen)
-
-	fmt.Fprintln(os.Stdout, "[dry-run] units that would be started:")
-	fmt.Fprint(os.Stdout, header)
-	fmt.Fprintln(os.Stdout, sep)
-	for _, p := range previews {
-		cmd := p.Command
+		step, cmd := strconv.Itoa(p.Step), p.Command
 		if p.Skipped {
-			cmd = fmt.Sprintf("(skipped: %s)", p.SkipReason)
+			step, cmd = "-", fmt.Sprintf("(skipped: %s)", p.SkipReason)
 		}
-		fmt.Fprintf(os.Stdout, rowFmt, p.Name, p.Kind, cmd)
+		after := strings.Join(p.DependsOn, ",")
+		if after == "" {
+			after = "-"
+		}
+		rows = append(rows, []string{step, p.Name, p.Kind, after, cmd})
 	}
+	printTable(os.Stdout, []string{"STEP", "NAME", "KIND", "AFTER", "COMMAND"}, rows)
 	return nil
 }
 

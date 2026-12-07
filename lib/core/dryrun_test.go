@@ -27,8 +27,13 @@ func TestDryRunPreviews(t *testing.T) {
 		t.Fatalf("Expected 2 previews, got %d", len(previews))
 	}
 
-	// Previews are sorted by name: "db" < "web"
-	db := previews[0]
+	// Previews are in start order, skipped units (db, when no container
+	// engine is installed) last: look them up by name.
+	byName := map[string]UnitPreview{}
+	for _, p := range previews {
+		byName[p.Name] = p
+	}
+	db := byName["db"]
 	if db.Name != "db" {
 		t.Errorf("Expected first preview to be 'db', got %q", db.Name)
 	}
@@ -39,7 +44,7 @@ func TestDryRunPreviews(t *testing.T) {
 		t.Errorf("Expected command 'postgres:15', got %q", db.Command)
 	}
 
-	web := previews[1]
+	web := byName["web"]
 	if web.Name != "web" {
 		t.Errorf("Expected second preview to be 'web', got %q", web.Name)
 	}

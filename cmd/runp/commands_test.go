@@ -207,21 +207,26 @@ func TestLoadRunpfile(t *testing.T) {
 
 	// File not found case
 	t.Run("file not found", func(t *testing.T) {
+		var err error
 		stdout := captureStdout(t, func() {
-			_, err := loadRunpfile("non-existent-file.yml", "")
-			if err == nil {
-				t.Fatal("Expected an error for non-existent file, got nil")
-			}
-			exitErr, ok := err.(cli.ExitCoder)
-			if !ok {
-				t.Fatalf("Expected an error implementing cli.ExitCoder, got %T", err)
-			}
-			if exitErr.ExitCode() != exitCodeLoad {
-				t.Errorf("Expected exit code %d, got %d", exitCodeLoad, exitErr.ExitCode())
-			}
+			_, err = loadRunpfile("non-existent-file.yml", "")
 		})
-		if !strings.Contains(stdout, "not found") {
-			t.Errorf("Expected stdout to contain 'not found', got %q", stdout)
+		if err == nil {
+			t.Fatal("Expected an error for non-existent file, got nil")
+		}
+		exitErr, ok := err.(cli.ExitCoder)
+		if !ok {
+			t.Fatalf("Expected an error implementing cli.ExitCoder, got %T", err)
+		}
+		if exitErr.ExitCode() != exitCodeLoad {
+			t.Errorf("Expected exit code %d, got %d", exitCodeLoad, exitErr.ExitCode())
+		}
+		// The message is the error (printed on stderr), never stdout.
+		if !strings.Contains(err.Error(), "not found") || !strings.Contains(err.Error(), "runp init") {
+			t.Errorf("Expected the error to say 'not found' and suggest runp init, got %q", err.Error())
+		}
+		if stdout != "" {
+			t.Errorf("Expected nothing on stdout, got %q", stdout)
 		}
 	})
 
@@ -387,8 +392,8 @@ func TestDoList(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		if !strings.Contains(s.getLines(), "Units defined in Runpfile:") {
-			t.Errorf("Expected logger output to contain 'Units defined in Runpfile:', got %q", s.getLines())
+		if !strings.HasPrefix(stdout, "NAME") {
+			t.Errorf("Expected stdout to start with the table header, got %q", stdout)
 		}
 		if !strings.Contains(stdout, "NAME") {
 			t.Errorf("Expected stdout to contain 'NAME' header, got %q", stdout)
@@ -691,8 +696,8 @@ func TestDoUpDryRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Expected no error for dry-run up, got %v", err)
 	}
-	if !strings.Contains(output, "dry-run") {
-		t.Errorf("Expected output to mention 'dry-run', got %q", output)
+	if !strings.Contains(output, "STEP") {
+		t.Errorf("Expected output to show the start order (STEP column), got %q", output)
 	}
 	if !strings.Contains(output, "NAME") {
 		t.Errorf("Expected output to contain table header 'NAME', got %q", output)
@@ -1020,12 +1025,18 @@ func captureStdout(t *testing.T, fn func()) string {
 		t.Fatalf("captureStdout: os.Pipe: %v", err)
 	}
 	os.Stdout = w
+	// Read while fn writes: a pipe holds only a few KB (less on Windows), and
+	// a writer facing a full pipe nobody reads blocks forever.
+	done := make(chan string)
+	go func() {
+		var buf strings.Builder
+		io.Copy(&buf, r)
+		done <- buf.String()
+	}()
 	fn()
 	w.Close()
 	os.Stdout = old
-	var buf strings.Builder
-	io.Copy(&buf, r)
-	return buf.String()
+	return <-done
 }
 
 // reload must prepare the Runpfile exactly like up: --var overrides, implicit

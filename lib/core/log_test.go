@@ -24,13 +24,18 @@ func captureOutput(f func(), t *testing.T) string {
 	}()
 	os.Stdout = w
 	os.Stderr = w
+	// Read while f writes: a full pipe nobody reads blocks the writer.
+	done := make(chan []byte)
+	go func() {
+		out, _ := ioutil.ReadAll(r)
+		done <- out
+	}()
 	f()
 	err = w.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _ := ioutil.ReadAll(r)
-	return string(out)
+	return string(<-done)
 }
 
 // remove "\r", "\r\n" and "\n" from the string if at start or end
@@ -50,7 +55,9 @@ func TestCRLF(t *testing.T) {
 	format := fmt.Sprintf(`%%%ds | `, longest)
 	sut := CreateMainLogger(`name`, longest, format, true, false)
 
-	expected := fmt.Sprintf("\r   name | %s\r\n", message)
+	// Not a terminal: no carriage returns, which would litter pipes and CI
+	// logs. A terminal gets "\r" + label + line + "\r\n".
+	expected := fmt.Sprintf("   name | %s\n", message)
 
 	out := captureOutput(func() {
 		sut.WriteLine(message)
@@ -225,9 +232,9 @@ func TestWriteConcurrentNewlineRace(t *testing.T) {
 		wg.Wait()
 	}, t)
 
-	// Every logical line must end with "\r\n".
-	// Split on "\r\n" and verify each non-empty segment contains the separator " | ".
-	lines := strings.Split(out, "\r\n")
+	// Every logical line must end with a newline.
+	// Split on "\n" and verify each non-empty segment contains the separator " | ".
+	lines := strings.Split(out, "\n")
 	for _, line := range lines {
 		if line == "" {
 			continue

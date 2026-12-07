@@ -22,10 +22,10 @@ const (
 
 // UnitStatus holds the probed runtime status of a single unit.
 type UnitStatus struct {
-	Name   string
-	Kind   string
-	State  UnitState
-	Detail string
+	Name   string    `json:"name"`
+	Kind   string    `json:"kind"`
+	State  UnitState `json:"state"`
+	Detail string    `json:"detail"`
 }
 
 // ProbeStatus determines the runtime status of a unit by inspecting external
@@ -67,7 +67,7 @@ func unitKindLabel(unit *RunpUnit) string {
 func probeHostStatus(pidDir, unitName string) (UnitState, string) {
 	pid, state, err := probePIDFile(pidDir, unitName)
 	if err != nil {
-		return UnitStateUnknown, "no pid file"
+		return UnitStateUnknown, "not started by runp up (no PID file)"
 	}
 	switch state {
 	case pidFileRunning:

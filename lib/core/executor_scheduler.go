@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,6 +66,18 @@ type RunpfileExecutor struct {
 	// a shutdown, so that Start reports them even when nothing depends on them.
 	exitMu   sync.Mutex
 	exitErrs []error
+
+	// ctrlMu guards the state used by runp reload (see executor_reload.go).
+	ctrlMu          sync.Mutex
+	states          map[string]*unitReadiness
+	skipped         map[string]bool
+	generations     map[string]int
+	starting        map[string]bool
+	exitChans       map[string]<-chan struct{}
+	startWaiters    map[string]chan struct{}
+	reloadsInFlight int
+	reloadIdle      chan struct{}
+	closed          bool
 }
 
 // recordExitError notes that a unit's process exited with an error.
@@ -124,7 +137,7 @@ func (e *RunpfileExecutor) initializeUnits() {
 		}
 		// Propagate unit-level preconditions to the process. LoadRunpfileFromPath
 		// does this during loading, but units created directly (e.g. in tests or
-		// via StartSingleUnit) rely on this path to have preconditions applied.
+		// restarted by ReloadUnit) rely on this path to have preconditions applied.
 		if p := unit.Process(); p != nil {
 			p.SetPreconditions(unit.Preconditions)
 		}
@@ -195,42 +208,6 @@ func (e *RunpfileExecutor) unitPreconditions(unit *RunpUnit) *PreconditionVerify
 		return &pr
 	}
 	return nil
-}
-
-// StartSingleUnit starts only the named unit and blocks until it exits.
-// Used by runp reload to restart a unit in a separate shell while
-// runp up is running in another terminal.
-func (e *RunpfileExecutor) StartSingleUnit(unitName string) error {
-	unit, ok := e.rf.Units[unitName]
-	if !ok {
-		return fmt.Errorf("unit %q not found in Runpfile", unitName)
-	}
-	e.initializeUnits()
-	if pr := e.unitPreconditions(unit); pr != nil && pr.Vote != Proceed {
-		return fmt.Errorf("preconditions not satisfied for unit %q: %v", unitName, pr.Reasons)
-	}
-	if errs := validateVariableRefs(&Runpfile{Vars: e.rf.Vars, Units: map[string]*RunpUnit{unitName: unit}}); len(errs) > 0 {
-		return fmt.Errorf("cannot start: %w", multiError(errs))
-	}
-	if errs := validateDurations(&Runpfile{Units: map[string]*RunpUnit{unitName: unit}}, true); len(errs) > 0 {
-		return fmt.Errorf("cannot start: %w", multiError(errs))
-	}
-	if errs := validateUnitEnvFiles(&Runpfile{Root: e.rf.Root, Units: map[string]*RunpUnit{unitName: unit}}, true); len(errs) > 0 {
-		return fmt.Errorf("cannot start: %w", multiError(errs))
-	}
-	warnInsecureSSHTunnels(e.rf.Units, map[string]bool{})
-	err := e.startUnit(unit)
-	if err != nil && !errors.Is(err, errShuttingDown) {
-		// e.g. a failed readiness: do not leave the unit running.
-		e.abort()
-	}
-	// A unit with a ready condition returns from startUnit while still
-	// running: wait for it so the caller does not leave it orphaned.
-	e.running.Wait()
-	if err == nil && e.exitErrorCount() > 0 {
-		return fmt.Errorf("unit %q exited with an error", unitName)
-	}
-	return err
 }
 
 // abort stops the running processes of this Runpfile and prevents units not
@@ -325,6 +302,14 @@ func (e *RunpfileExecutor) Start() error {
 			states[name] = newUnitReadiness()
 		}
 	}
+	e.ctrlMu.Lock()
+	e.states = states
+	e.skipped = skipped
+	e.ctrlMu.Unlock()
+
+	// runp reload, run in another shell, restarts units through this process.
+	stopControl := e.serveControl()
+	defer stopControl()
 
 	var mu sync.Mutex
 	var errs []error
@@ -348,18 +333,44 @@ func (e *RunpfileExecutor) Start() error {
 		}
 	}
 	wg.Wait()
-	e.running.Wait()
+	e.waitUntilIdle()
 
-	exited := e.exitErrorCount()
-	switch {
-	case len(errs) > 0 && exited > 0:
-		return fmt.Errorf("%d unit(s) failed to start, %d unit(s) exited with an error", len(errs), exited)
-	case len(errs) > 0:
-		return fmt.Errorf("%d unit(s) failed to start", len(errs))
-	case exited > 0:
-		return fmt.Errorf("%d unit(s) exited with an error", exited)
+	e.exitMu.Lock()
+	exitErrs := append([]error{}, e.exitErrs...)
+	e.exitMu.Unlock()
+	return startOutcome(errs, exitErrs)
+}
+
+// startOutcome summarizes the failures of a run on one line, naming the
+// units: "1 unit failed to start: ...; 2 units exited with an error: ...".
+func startOutcome(startErrs, exitErrs []error) error {
+	var parts []string
+	if len(startErrs) > 0 {
+		parts = append(parts, fmt.Sprintf("%s failed to start: %s", plural(len(startErrs), "unit"), joinErrors(startErrs)))
 	}
-	return nil
+	if len(exitErrs) > 0 {
+		parts = append(parts, fmt.Sprintf("%s exited with an error: %s", plural(len(exitErrs), "unit"), joinErrors(exitErrs)))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(parts, "; "))
+}
+
+func joinErrors(errs []error) string {
+	msgs := make([]string, 0, len(errs))
+	for _, err := range errs {
+		msgs = append(msgs, err.Error())
+	}
+	sort.Strings(msgs)
+	return strings.Join(msgs, ", ")
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // activeUnits returns a Runpfile holding the units of rf not in skipped.
@@ -383,10 +394,7 @@ func reportSkippedUnits(skipped map[string]bool) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	ui.WriteLinef("Units skipped due to unsatisfied preconditions: %v", names)
-	for _, name := range names {
-		ui.WriteLinef("Skipping unit: %s", name)
-	}
+	ui.WriteLinef("Skipping %s (preconditions not satisfied): %s", plural(len(names), "unit"), strings.Join(names, ", "))
 }
 
 // stopOrder returns the process IDs of each layer, in launch order.
@@ -407,8 +415,16 @@ func (e *RunpfileExecutor) stopOrder(layers [][]string) [][]string {
 // launchUnit waits for the dependencies of u, then runs it, resolving ready
 // in every case and reporting failures through fail.
 func (e *RunpfileExecutor) launchUnit(u *RunpUnit, ready *unitReadiness, states map[string]*unitReadiness, skipped map[string]bool, fail func(error)) {
-	// Dependents must never wait forever, whatever happens here.
-	defer ready.resolve(fmt.Errorf("unit %s did not start", u.Name))
+	gen := e.unitGeneration(u.Name)
+	e.setUnitStarting(u.Name, true)
+	defer e.setUnitStarting(u.Name, false)
+	// Dependents must never wait forever, whatever happens here; once the
+	// unit has been reloaded, its new instance resolves the readiness.
+	defer func() {
+		if !e.superseded(u.Name, gen) {
+			ready.resolve(fmt.Errorf("unit %s did not start", u.Name))
+		}
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			ui.WriteLinef("Panic in goroutine for unit %s: %v", u.Name, r)
@@ -487,6 +503,7 @@ func (e *RunpfileExecutor) startUnit(unit *RunpUnit) error {
 // called in that case) and readiness failures (ready is called with the
 // same cause): the caller stops the running units.
 func (e *RunpfileExecutor) runUnit(unit *RunpUnit, ready func(error)) error {
+	gen := e.unitGeneration(unit.Name)
 	logger := e.LoggerFactory(unit.Name, e.longestName(), processLoggerConfiguration)
 	process := unit.Process()
 	logger.WriteLinef("Starting unit %s (working directory: %s)", unit.Name, process.Dir())
@@ -534,10 +551,11 @@ func (e *RunpfileExecutor) runUnit(unit *RunpUnit, ready func(error)) error {
 	// exitErr is written by the monitor goroutine before pwg.Done and read
 	// only after pwg.Wait.
 	var exitErr error
-	e.monitorProcessExit(cmd, process, logger, appContext, &pwg, &exitErr)
+	e.monitorProcessExit(cmd, process, logger, appContext, &pwg, &exitErr, gen)
 	// exited receives the exit error once the process has exited, so that a
 	// pending readiness condition does not outlive the process.
 	exited := make(chan error, 1)
+	instanceDone := make(chan struct{})
 	go func() {
 		pwg.Wait()
 		// The write end is closed only once the command has exited: in-process
@@ -545,8 +563,10 @@ func (e *RunpfileExecutor) runUnit(unit *RunpUnit, ready func(error)) error {
 		// A child process has its own copy, so its output ends as before.
 		w.Close()
 		exited <- exitErr
+		close(instanceDone)
 		e.running.Done()
 	}()
+	e.unitStarted(unit.Name, instanceDone)
 	if e.isAborted() {
 		// abort ran between the check above and the start: stop this unit too.
 		stopRunningProcess(process)
@@ -554,27 +574,8 @@ func (e *RunpfileExecutor) runUnit(unit *RunpUnit, ready func(error)) error {
 		return fmt.Errorf("unit %s stopped: %w", unit.Name, errShuttingDown)
 	}
 
-	rc := unit.Ready.expand(unit.vars)
-	if rc.IsSet() {
-		// Output is read in a background goroutine so that AwaitReady can
-		// scan it for the ready pattern. runUnit returns as soon as readiness
-		// is known; the process keeps running and is tracked by e.running.
-		lineCh := make(chan string, 128)
-		go e.readProcessOutputToChannel(r, process, logger, lineCh)
-		if err := AwaitReady(rc, lineCh, exited, logger); err != nil {
-			if e.isAborted() || appContext.IsShuttingDown() {
-				// The process was stopped by the shutdown, not a real failure.
-				return fmt.Errorf("unit %s not ready: %w", unit.Name, errShuttingDown)
-			}
-			logger.WriteLinef("Readiness check failed for unit %s: %v", unit.Name, err)
-			readyErr := fmt.Errorf("readiness check failed: %w", err)
-			ready(readyErr)
-			// A failed readiness fails the run even without dependents: the
-			// caller stops the running units.
-			return fmt.Errorf("unit %s: %w", unit.Name, readyErr)
-		}
-		ready(nil)
-		return nil
+	if rc := unit.Ready.expand(unit.vars); rc.IsSet() {
+		return e.awaitReadyCondition(unit, rc, r, exited, process, logger, ready)
 	}
 
 	// Readiness depends on the exit of the process, not on the end of its
@@ -590,11 +591,38 @@ func (e *RunpfileExecutor) runUnit(unit *RunpUnit, ready func(error)) error {
 	case <-outputDone:
 	case <-time.After(outputDrainGrace):
 	}
+	if e.superseded(unit.Name, gen) {
+		// Stopped by runp reload: the new instance resolves the readiness.
+		return nil
+	}
 	if exitErr != nil {
 		ready(fmt.Errorf("process exited with error: %w", exitErr))
 	} else {
 		ready(nil)
 	}
+	return nil
+}
+
+// awaitReadyCondition reads the output of a started unit and waits for its
+// ready condition. Output is read in a background goroutine so that
+// AwaitReady can scan it for the ready pattern; it returns as soon as
+// readiness is known, while the process keeps running (tracked by e.running).
+func (e *RunpfileExecutor) awaitReadyCondition(unit *RunpUnit, rc ReadyCondition, r *os.File, exited <-chan error, process RunpProcess, logger Logger, ready func(error)) error {
+	lineCh := make(chan string, 128)
+	go e.readProcessOutputToChannel(r, process, logger, lineCh)
+	if err := AwaitReady(rc, lineCh, exited, logger); err != nil {
+		if e.isAborted() || GetApplicationContext().IsShuttingDown() {
+			// The process was stopped by the shutdown, not a real failure.
+			return fmt.Errorf("unit %s not ready: %w", unit.Name, errShuttingDown)
+		}
+		logger.WriteLinef("✗ %s readiness check failed: %v", unit.Name, err)
+		readyErr := fmt.Errorf("readiness check failed: %w", err)
+		ready(readyErr)
+		// A failed readiness fails the run even without dependents: the
+		// caller stops the running units.
+		return fmt.Errorf("unit %s: %w", unit.Name, readyErr)
+	}
+	ready(nil)
 	return nil
 }
 

@@ -151,10 +151,10 @@ specs:
       status:
         equals_to: 3
       output:
-        stdout:
+        stderr:
           is_empty: false
   up_file_not_found:
-    description: up with missing --file exits 2 with "not found" message
+    description: up with missing --file exits 2 with a "not found" message on stderr
     command:
       working_dir: ..
       exe: bin/runp
@@ -169,12 +169,12 @@ specs:
         equals_to: 2
       output:
         stdout:
+          is_empty: true
+        stderr:
           contains_all:
             - not found
-        stderr:
-          is_empty: true
   status_table_headers:
-    description: status command prints NAME/KIND/STATE table and exits 0
+    description: status prints the NAME/KIND/STATE table and exits 1 when units are not running
     command:
       working_dir: ..
       exe: bin/runp
@@ -186,7 +186,7 @@ specs:
         - "examples/Runpfile-list-mixed.yml"
     expectations:
       status:
-        equals_to: 0
+        equals_to: 1
       output:
         stdout:
           contains_all:
@@ -194,4 +194,81 @@ specs:
             - KIND
             - STATE
         stderr:
+          contains_all:
+            - not running
+  list_json_pipes_cleanly:
+    description: list --output json writes only JSON on stdout (pipeable to jq)
+    command:
+      working_dir: ..
+      exe: bin/runp
+      ext:
+        windows: .exe
+      args:
+        - "list"
+        - "-o"
+        - "json"
+        - "--file"
+        - "examples/Runpfile-list-mixed.yml"
+    expectations:
+      status:
+        equals_to: 0
+      output:
+        stdout:
+          starts_with: "["
+  unknown_command_suggestion:
+    description: a mistyped command exits 3 and suggests the closest one
+    command:
+      working_dir: ..
+      exe: bin/runp
+      ext:
+        windows: .exe
+      args:
+        - "lst"
+    expectations:
+      status:
+        equals_to: 3
+      output:
+        stderr:
+          contains_all:
+            - Unknown command
+            - did you mean "list"
+  unknown_flag_suggestion:
+    description: a mistyped flag exits 3 and suggests the closest one, without dumping the help
+    command:
+      working_dir: ..
+      exe: bin/runp
+      ext:
+        windows: .exe
+      args:
+        - "up"
+        - "--fil"
+        - "x"
+    expectations:
+      status:
+        equals_to: 3
+      output:
+        stdout:
           is_empty: true
+        stderr:
+          contains_all:
+            - Unknown flag --fil
+            - did you mean --file
+  reload_without_up:
+    description: reload without a running runp up exits 5 and says how to start the stack
+    command:
+      working_dir: ..
+      exe: bin/runp
+      ext:
+        windows: .exe
+      args:
+        - "reload"
+        - "--file"
+        - "examples/Runpfile-vars.yml"
+        - "vars-test-unit"
+    expectations:
+      status:
+        equals_to: 5
+      output:
+        stderr:
+          contains_all:
+            - No runp up is running

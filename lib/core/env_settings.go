@@ -2,8 +2,10 @@ package core
 
 import (
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"sync"
 
 	"github.com/enr/go-files/files"
 	"github.com/mitchellh/go-homedir"
@@ -20,9 +22,24 @@ func LoadEnvironmentSettings() *EnvironmentSettings {
 	return loadEnvironmentSettings()
 }
 
+// defaultContainerRunner is docker, or podman when podman is installed and
+// docker is not. It is computed once per run.
+var defaultContainerRunner = sync.OnceValue(func() string {
+	return pickContainerRunner(exec.LookPath)
+})
+
+func pickContainerRunner(lookPath func(string) (string, error)) string {
+	if _, err := lookPath("docker"); err != nil {
+		if _, err := lookPath("podman"); err == nil {
+			return "podman"
+		}
+	}
+	return "docker"
+}
+
 func loadEnvironmentSettings() *EnvironmentSettings {
 	var es = &EnvironmentSettings{
-		ContainerRunnerExe: "docker",
+		ContainerRunnerExe: defaultContainerRunner(),
 	}
 	esPath, err := environmentSettingsPath()
 	if err != nil {

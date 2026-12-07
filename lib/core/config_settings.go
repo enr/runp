@@ -19,7 +19,7 @@ type SettingMeta struct {
 // settingsKeyMeta is the authoritative list of supported settings keys.
 var settingsKeyMeta = map[string]SettingMeta{
 	"container_runner": {
-		Description: "Container runtime executable used for container units (docker or podman)",
+		Description: "Container runtime executable used for container units (docker or podman; podman is used by default when docker is not installed)",
 		Default:     "docker",
 	},
 }

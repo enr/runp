@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -46,5 +47,32 @@ func TestEnvironmentSettingsPath(t *testing.T) {
 	}
 	if !strings.Contains(path, "settings.yaml") {
 		t.Errorf("Expected path to contain 'settings.yaml', got '%s'", path)
+	}
+}
+
+func TestPickContainerRunner(t *testing.T) {
+	found := func(names ...string) func(string) (string, error) {
+		return func(n string) (string, error) {
+			for _, m := range names {
+				if m == n {
+					return "/usr/bin/" + n, nil
+				}
+			}
+			return "", errors.New("not found")
+		}
+	}
+	cases := []struct {
+		installed []string
+		want      string
+	}{
+		{[]string{"docker", "podman"}, "docker"},
+		{[]string{"docker"}, "docker"},
+		{[]string{"podman"}, "podman"},
+		{nil, "docker"},
+	}
+	for _, c := range cases {
+		if got := pickContainerRunner(found(c.installed...)); got != c.want {
+			t.Errorf("installed %v: got %q, want %q", c.installed, got, c.want)
+		}
 	}
 }

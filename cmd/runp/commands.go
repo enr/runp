@@ -39,38 +39,64 @@ const (
 
 var commands = []*cli.Command{
 	&commandUp,
-	&commandEncrypt,
+	&commandInit,
 	&commandList,
 	&commandStatus,
 	&commandValidate,
 	&commandReload,
+	&commandEncrypt,
 	&commandConfig,
 	&commandCompletion,
 }
 
+// Flags shared by several commands. Each command declares them so that they
+// can be given after the command name (runp status -f x); the global --file
+// covers runp -f x <command>.
+
+func newFileFlag() *cli.StringFlag {
+	return &cli.StringFlag{Name: "file", Aliases: []string{"f"}, Value: configFileBaseName, Usage: `Path to Runpfile or HTTP/HTTPS URL (overrides RUNP_FILE env var)`}
+}
+
+func newChecksumFlag() *cli.StringFlag {
+	return &cli.StringFlag{Name: "checksum", Usage: `Expected SHA-256 checksum of a remote Runpfile, "sha256:<hex>" (required for http:// URLs)`}
+}
+
+func newVarFlag() *cli.StringSliceFlag {
+	return &cli.StringSliceFlag{Name: "var", Aliases: []string{"V"}, Usage: `Set a variable declared under vars:, "key=value" (repeatable)`}
+}
+
+func newKeyFlag(usage string) *cli.StringFlag {
+	return &cli.StringFlag{Name: "key", Aliases: []string{"k"}, Usage: usage + ` (WARNING: visible in 'ps aux' and shell history — prefer --key-env)`}
+}
+
+func newKeyEnvFlag(usage string) *cli.StringFlag {
+	return &cli.StringFlag{Name: "key-env", Usage: `Name of the environment variable holding the ` + usage + ` (recommended)`}
+}
+
 var commandUp = cli.Command{
 	Name:        "up",
-	Usage:       "up [--var K=V] [--key KEY] [--key-env KEYENV] [--file RUNPFILE]",
-	Description: `Start all processes defined in the Runpfile. This is the default command: invoking runp without a subcommand is equivalent to runp up.`,
+	Usage:       "Start the units of the Runpfile (default command)",
+	Description: `Start all units defined in the Runpfile and stream their output, until every unit has exited or runp is interrupted. This is the default command: runp with no command, in a directory holding a Runpfile, runs runp up.`,
 	UsageText: `runp up
    runp up --file ./infra/Runpfile
    runp up --var DB_HOST=localhost --var DB_PORT=5432
    runp up --key-env RUNP_SECRET_KEY
-   runp up --key-env RUNP_SECRET_KEY --var ENV=production --file ./prod/Runpfile`,
+   runp up --dry-run --output json`,
 	Action: doUp,
 	Flags: []cli.Flag{
-		&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Value: configFileBaseName, Usage: `Path to Runpfile or HTTP/HTTPS URL (overrides RUNP_FILE env var)`},
-		&cli.StringFlag{Name: "checksum", Usage: `Expected SHA-256 checksum of the Runpfile in "sha256:<hex>" format; verifies --file when it is a URL (required for http:// URLs)`},
-		&cli.BoolFlag{Name: "dry-run", Aliases: []string{"n"}, Usage: "Print what would be executed without starting any process"},
-		&cli.StringSliceFlag{Name: "var", Aliases: []string{"V"}, Usage: `Runtime variables in format "key=value"`},
-		&cli.StringFlag{Name: "key", Aliases: []string{"k"}, Usage: `Decryption key (WARNING: visible in 'ps aux' and shell history — prefer --key-env)`},
-		&cli.StringFlag{Name: "key-env", Usage: `Name of the environment variable containing the decryption key (recommended)`},
+		newFileFlag(),
+		newChecksumFlag(),
+		&cli.BoolFlag{Name: "dry-run", Aliases: []string{"n"}, Usage: "Print the units that would start, in start order, without starting them"},
+		newOutputFlag(),
+		newVarFlag(),
+		newKeyFlag("Decryption key"),
+		newKeyEnvFlag("decryption key"),
 	},
 }
 
 var commandEncrypt = cli.Command{
 	Name:  "encrypt",
-	Usage: "encrypt [--key-env KEYENV | --key KEY] [SECRET]",
+	Usage: "Encrypt a secret for use in a Runpfile",
 	Description: `Encrypt a secret value for use in Runpfile. The secret can be passed as a
 positional argument or piped via stdin.
 
@@ -82,50 +108,53 @@ key through an environment variable instead:
   runp encrypt --key-env RUNP_SECRET_KEY mysecretvalue`,
 	UsageText: `runp encrypt --key-env RUNP_SECRET_KEY mysecretvalue
    echo mysecretvalue | runp encrypt --key-env RUNP_SECRET_KEY
-   runp encrypt mysecretvalue   # generates and prints a random key
-   runp encrypt --key myplaintextkey mysecretvalue  # WARNING: key visible in ps/history`,
+   runp encrypt mysecretvalue   # generates and prints a random key`,
 	Action: doEncrypt,
 	Flags: []cli.Flag{
-		&cli.StringFlag{Name: "key", Aliases: []string{"k"}, Usage: `Encryption key (WARNING: visible in 'ps aux' and shell history — prefer --key-env)`},
-		&cli.StringFlag{Name: "key-env", Usage: `Name of the environment variable containing the encryption key (recommended)`},
+		newKeyFlag("Encryption key"),
+		newKeyEnvFlag("encryption key"),
 	},
 }
 
 var commandStatus = cli.Command{
 	Name:        "status",
 	Aliases:     []string{"ps"},
-	Usage:       "status",
-	Description: `Show the runtime status of all units defined in the Runpfile`,
+	Usage:       "Show which units are running",
+	Description: `Show the runtime status of all units defined in the Runpfile. Exits 0 when every unit is running, 1 when at least one is not, so it can be used as a health check.`,
 	UsageText: `runp status
    runp ps
+   runp status --output json
    runp status --file ./infra/Runpfile`,
 	Action: doStatus,
 	Flags: []cli.Flag{
-		&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Value: configFileBaseName, Usage: `Path to Runpfile or HTTP/HTTPS URL (overrides RUNP_FILE env var)`},
-		&cli.StringFlag{Name: "checksum", Usage: `Expected SHA-256 checksum in "sha256:<hex>" format (required for http:// URLs)`},
+		newFileFlag(),
+		newChecksumFlag(),
+		newOutputFlag(),
 	},
 }
 
 var commandValidate = cli.Command{
 	Name:        "validate",
-	Usage:       "validate",
+	Usage:       "Check the Runpfile without starting anything",
 	Description: `Validate the Runpfile without starting any process. Exits 0 if valid, 1 if validation errors are found, 2 if the file cannot be loaded.`,
 	UsageText: `runp validate
+   runp validate --output json
    runp validate --file ./infra/Runpfile`,
 	Action: doValidate,
 	Flags: []cli.Flag{
-		&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Value: configFileBaseName, Usage: `Path to Runpfile or HTTP/HTTPS URL (overrides RUNP_FILE env var)`},
-		&cli.StringFlag{Name: "checksum", Usage: `Expected SHA-256 checksum in "sha256:<hex>" format (required for http:// URLs)`},
+		newFileFlag(),
+		newChecksumFlag(),
+		newOutputFlag(),
 	},
 }
 
 var commandConfig = cli.Command{
 	Name:  "config",
-	Usage: "config <subcommand>",
+	Usage: "Read and write user settings",
 	Description: `Manage runp user settings stored in ~/.runp/settings.yaml.
 
 Supported keys:
-` + "  container_runner    Container runtime executable used for container units (default: \"docker\")" + `
+` + "  container_runner    Container runtime executable used for container units (default: \"docker\", or \"podman\" when only podman is installed)" + `
 
 Subcommands:
   get <key>          Print the current value of a setting key
@@ -137,7 +166,7 @@ Subcommands:
 	Subcommands: []*cli.Command{
 		{
 			Name:         "get",
-			Usage:        "get <key>",
+			Usage:        "Print the value of a setting",
 			Description:  `Print the current value of a settings key (returns the default if not explicitly set).`,
 			UsageText:    `runp config get container_runner`,
 			Action:       doConfigGet,
@@ -145,7 +174,7 @@ Subcommands:
 		},
 		{
 			Name:         "set",
-			Usage:        "set <key> <value>",
+			Usage:        "Write a setting",
 			Description:  `Write a settings key to ~/.runp/settings.yaml. Creates the file if it does not exist.`,
 			UsageText:    `runp config set container_runner podman`,
 			Action:       doConfigSet,
@@ -153,7 +182,7 @@ Subcommands:
 		},
 		{
 			Name:        "show",
-			Usage:       "show",
+			Usage:       "Print the settings file",
 			Description: `Print the full contents of ~/.runp/settings.yaml together with its path.`,
 			UsageText:   `runp config show`,
 			Action:      doConfigShow,
@@ -163,20 +192,20 @@ Subcommands:
 
 var commandReload = cli.Command{
 	Name:        "reload",
-	Usage:       "reload <unit-name>",
-	Description: `Stop and restart a single unit by name. Run this in a separate shell while runp up is running to reload a single service without stopping the full stack. SSH tunnel units are not supported.`,
+	Usage:       "Restart one unit of the running stack",
+	Description: `Restart a single unit of the running runp up, without stopping the rest of the stack. Run it in a separate shell: the unit is restarted by runp up, with its own variables and secret key. SSH tunnel units are not supported.`,
 	UsageText: `runp reload web
    runp reload --file ./infra/Runpfile api
-   runp reload --var DB_HOST=localhost --key-env RUNP_SECRET_KEY api
 
    Flags must precede the unit name.`,
 	Action: doReload,
 	Flags: []cli.Flag{
-		&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Value: configFileBaseName, Usage: `Path to Runpfile or HTTP/HTTPS URL (overrides RUNP_FILE env var)`},
-		&cli.StringFlag{Name: "checksum", Usage: `Expected SHA-256 checksum in "sha256:<hex>" format (required for http:// URLs)`},
-		&cli.StringSliceFlag{Name: "var", Aliases: []string{"V"}, Usage: `Runtime variables in format "key=value" (pass the same values used with runp up)`},
-		&cli.StringFlag{Name: "key", Aliases: []string{"k"}, Usage: `Decryption key (WARNING: visible in 'ps aux' and shell history — prefer --key-env)`},
-		&cli.StringFlag{Name: "key-env", Usage: `Name of the environment variable containing the decryption key (recommended)`},
+		newFileFlag(),
+		newChecksumFlag(),
+		// Ignored: the running runp up restarts the unit with its own values.
+		&cli.StringSliceFlag{Name: "var", Aliases: []string{"V"}, Hidden: true},
+		&cli.StringFlag{Name: "key", Aliases: []string{"k"}, Hidden: true},
+		&cli.StringFlag{Name: "key-env", Hidden: true},
 	},
 	BashComplete: completionUnitNames,
 }
@@ -184,20 +213,32 @@ var commandReload = cli.Command{
 var commandList = cli.Command{
 	Name:        "list",
 	Aliases:     []string{"ls"},
-	Usage:       "list",
+	Usage:       "List the units of the Runpfile",
 	Description: `List all units defined in the Runpfile`,
 	UsageText: `runp list
    runp ls
-   runp list --output json
-   runp list --output json | jq '.[].name'
+   runp list --output json | jq -r '.[].name'
    runp list --file ./infra/Runpfile
    runp list --var foo=bar`,
 	Action: doList,
 	Flags: []cli.Flag{
-		&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Value: configFileBaseName, Usage: `Path to Runpfile or HTTP/HTTPS URL (overrides RUNP_FILE env var)`},
-		&cli.StringFlag{Name: "checksum", Usage: `Expected SHA-256 checksum in "sha256:<hex>" format (required for http:// URLs)`},
-		&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Value: "table", Usage: `Output format: table (default) or json`},
-		&cli.StringSliceFlag{Name: "var", Aliases: []string{"V"}, Usage: `Runtime variables in format "key=value" (pass the same values used with runp up)`},
+		newFileFlag(),
+		newChecksumFlag(),
+		newOutputFlag(),
+		newVarFlag(),
+	},
+}
+
+var commandInit = cli.Command{
+	Name:        "init",
+	Usage:       "Create a starter Runpfile in the current directory",
+	Description: `Write a commented Runpfile with a host unit and a container unit, ready to edit. Fails if the file already exists, unless --force is given.`,
+	UsageText: `runp init
+   runp init --file ./dev/Runpfile`,
+	Action: doInit,
+	Flags: []cli.Flag{
+		&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Value: configFileBaseName, Usage: `Path of the Runpfile to create`},
+		&cli.BoolFlag{Name: "force", Usage: "Overwrite an existing file"},
 	},
 }
 
@@ -215,7 +256,6 @@ func loadRunpfile(f, checksum string) (*core.Runpfile, error) {
 		}
 		return &core.Runpfile{}, runpfileNotFoundError(localPath)
 	}
-	ui.WriteLinef("Loaded: %s", displayPath)
 	var runpfile *core.Runpfile
 	if isURL(f) {
 		runpfile, err = core.LoadRemoteRunpfile(localPath, f)
@@ -224,7 +264,7 @@ func loadRunpfile(f, checksum string) (*core.Runpfile, error) {
 	}
 	if err != nil {
 		return &core.Runpfile{}, exitErrorf(exitCodeLoad,
-			"Cannot parse Runpfile at %s:\n  %s", displayPath, err.Error())
+			"Cannot parse Runpfile %s:\n  %s", displayPath, core.FriendlyLoadError(err))
 	}
 	valid, errs := core.IsRunpfileValid(runpfile)
 	if !valid {
@@ -236,6 +276,7 @@ func loadRunpfile(f, checksum string) (*core.Runpfile, error) {
 		b.WriteString("  → Run `runp validate` for the full report")
 		return &core.Runpfile{}, exitErrorf(exitCodeLoad, "%s", b.String())
 	}
+	ui.Debugf("Loaded: %s", displayPath)
 	return runpfile, nil
 }
 
@@ -243,14 +284,11 @@ func exitErrorf(exitCode int, template string, args ...interface{}) error {
 	return cli.NewExitError(fmt.Sprintf(template, args...), exitCode)
 }
 
-// runpfileNotFoundError prints the "not found" message to stdout and returns a
-// silent exit-code-2 error. Output goes to stdout (not stderr) so that callers
-// can capture it via combined output or stdout-only redirection.
+// runpfileNotFoundError returns the exit-code-2 error reported when the
+// Runpfile does not exist.
 func runpfileNotFoundError(resolvedPath string) error {
-	fmt.Fprintf(os.Stdout,
-		"Runpfile not found at %s\n  → Create a Runpfile, or use --file to specify a path\n",
-		resolvedPath)
-	return cli.Exit("", exitCodeLoad)
+	return exitErrorf(exitCodeLoad,
+		"Runpfile not found at %s\n  → Create one with `runp init`, or use --file to specify a path", resolvedPath)
 }
 
 // resolveRunpfileArg returns the Runpfile path to use for a command,

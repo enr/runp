@@ -82,18 +82,76 @@ units:
         port: 5432
 ```
 
+## Install
+
+With Go 1.25 or later:
+
+```
+go install github.com/enr/runp/cmd/runp@latest
+```
+
+Or download a prebuilt binary from the [latest release](https://github.com/enr/runp/releases/latest)
+(`linux_amd64`, `linux_arm64`, `darwin_arm64`, `windows_amd64`), for example on Linux:
+
+```
+VERSION=0.13.1
+curl -fsSLO "https://github.com/enr/runp/releases/download/v${VERSION}/runp-${VERSION}_linux_amd64.zip"
+unzip "runp-${VERSION}_linux_amd64.zip"
+sudo install "runp-${VERSION}_linux_amd64/runp" /usr/local/bin/runp
+runp --version
+```
+
+Each release publishes `runp-<version>_checksums.txt` to verify the archives.
+
+Host units run their `command` with `bash` on Linux and macOS (`cmd` on Windows); container units need
+`docker`, or `podman` (used automatically when docker is not installed).
+
+## Quick start
+
+```
+runp init        # writes a commented starter Runpfile
+runp up          # starts its units; Ctrl-C stops them
+```
+
 ## Commands
+
+### Output conventions
+
+Every command writes its **data** (tables, JSON, the output of the units) on **stdout** and its own
+**messages** (progress, warnings, errors) on **stderr**, so the output of `runp` can be piped:
+
+    runp list --output json | jq -r '.[].name'
+    runp status --output json | jq -r '.[] | select(.state != "running") | .name'
+    runp up 2>/dev/null | grep api
+
+Colors and terminal control sequences are written only to a terminal: pipes, files and CI logs get plain
+text. See [Disabling color output](#disabling-color-output).
+
+Mistyped commands and flags are reported on one line with the closest valid name, and exit with code `3`:
+
+    $ runp lst
+    Unknown command "lst" (did you mean "list"?)
+
+### runp init
+
+Create a commented starter Runpfile, ready to edit and run.
+
+    runp init                       # writes ./Runpfile
+    runp init --file ./dev/Runpfile
+    runp init --force               # overwrite an existing file
 
 ### runp up
 
 Start all units defined in the Runpfile. This is the **default command**: running `runp` with no
-subcommand is equivalent to `runp up`.
+subcommand in a directory holding a Runpfile is equivalent to `runp up`. Without a Runpfile, `runp` explains
+how to create one and exits with code `2`.
 
     runp up
     runp up --file ./infra/Runpfile
     runp up --var DB_HOST=localhost --var DB_PORT=5432
     runp up --key-env RUNP_SECRET_KEY
     runp up --dry-run
+    runp up --dry-run --output json
 
 Flags:
 
@@ -104,11 +162,14 @@ Flags:
 | `--var` / `-V`     | Set a runtime variable declared in the `vars:` section, e.g. `--var DB_HOST=localhost`. Everything after the first `=` is the value, commas included (`--var PROFILES=dev,local`). Repeat the flag to set several variables. |
 | `--key-env`        | Name of the environment variable that holds the decryption key for `encrypted_secret` fields (recommended).                                                               |
 | `--key` / `-k`     | Decryption key as a plain-text argument. **Visible in `ps aux` and shell history — prefer `--key-env`.**                                                                  |
-| `--dry-run` / `-n` | Print the units that would be started (name, kind, resolved command) without actually starting any process.                                                               
+| `--dry-run` / `-n` | Print the units that would be started, in start order (step, name, kind, dependencies, resolved command), without actually starting any process.                                                               
                       Preconditions are evaluated without side effects: no container network is created and no SSH connection is opened.                                                         |
+| `--output` / `-o`  | With `--dry-run`: `table` (default) or `json`.                                                                                                                             |
 
-`runp up` keeps running until all started processes have exited. On Ctrl-C (or `SIGTERM`) it stops all
-units, dependents before their dependencies. A second Ctrl-C (or `SIGTERM`) while units are being stopped
+`runp up` keeps running until all started processes have exited. A unit that exits with an error does not stop
+the others, so that scripts and long-running services can share a Runpfile: runp reports the failure on one
+line (`✗ migrate exited with code 1`), says how many units are still running, and exits with code `5` once
+they have all finished. On Ctrl-C (or `SIGTERM`) it stops all units, dependents before their dependencies. A second Ctrl-C (or `SIGTERM`) while units are being stopped
 forces runp to exit immediately; processes that have not stopped yet may keep running.
 
 ### runp status (ps)
@@ -117,10 +178,15 @@ Show the runtime state of all units.
 
     runp status
     runp ps
+    runp status --output json
     runp status --file ./infra/Runpfile
 
-Prints a table with columns NAME, KIND, STATE, and DETAIL.
+Prints a table with columns NAME, KIND, STATE, and DETAIL (`--output json` prints the same data as JSON).
 The `ps` alias is provided for convenience.
+
+`status` exits with code `0` when every unit is running and `1` when at least one is not, so it can be used
+as a health check (`runp status >/dev/null && echo ok`). Units that are expected to finish, such as setup
+scripts, are reported as not running once they have exited.
 
 The state is probed from outside `runp up`, so `status` can run in another shell:
 
@@ -137,7 +203,7 @@ List all units defined in the Runpfile.
     runp list
     runp ls
     runp list --output json
-    runp list --output json | jq '.[].name'
+    runp list --output json | jq -r '.[].name'
     runp list --file ./infra/Runpfile
     runp list --var foo=bar
 
@@ -156,7 +222,15 @@ Flags:
 Validate the Runpfile without starting any process.
 
     runp validate
+    runp validate --output json
     runp validate --file ./infra/Runpfile
+
+Unknown keys are reported with the line, the section and the closest valid key:
+
+    Cannot parse Runpfile Runpfile:
+      line 7: unknown key "hots" in unit (did you mean "host"?)
+
+`--output json` prints `{"file", "valid", "errors", "warnings"}` on stdout.
 
 Exit codes:
 
@@ -174,17 +248,17 @@ Run this in a separate shell while `runp up` is active.
 
     runp reload web
     runp reload --file ./infra/Runpfile api
-    runp reload --var DB_HOST=localhost --key-env RUNP_SECRET_KEY api
 
 > [!NOTE]
 > Flags must be placed **before** the unit name: flags after it are ignored.
 
-`reload` accepts the same `--file`, `--checksum`, `--var`, `--key` and `--key-env` flags as `runp up`; pass the
-same values so that the unit is restarted with the same configuration.
+`reload` asks the `runp up` process running the same Runpfile to restart the unit: `runp up` stops the running
+instance and starts a new one with its own variables and secret key, and its output keeps appearing in the shell
+running `runp up`. The other units are not affected, and the stopped instance is not reported as a failure.
+`reload` returns once the new instance has started or, for units with a `ready` condition, once it is ready.
 
-The running instance is stopped (host units through their PID file, container units through the container
-engine), then the unit is started again **in the shell running `reload`**, which keeps running until the unit
-exits. SSH tunnel units are not supported by `reload`.
+If no `runp up` is running for the Runpfile, `reload` fails with exit code 5. The `--var`, `--key` and
+`--key-env` flags are accepted for compatibility but ignored. SSH tunnel units are not supported by `reload`.
 
 ### runp encrypt
 
@@ -224,7 +298,7 @@ Supported keys:
 
 | Key                | Default  | Description                                            |
 |--------------------|----------|--------------------------------------------------------|
-| `container_runner` | `docker` | Container runtime executable used for container units. |
+| `container_runner` | `docker` (`podman` when docker is not installed) | Container runtime executable used for container units. |
 
 ### runp completion
 
@@ -245,19 +319,19 @@ never fetched to complete a word), the settings keys for `runp config get|set` a
 | `--file` / `-f`      | Path to the Runpfile for the default `up` command, e.g. `runp -f ./infra/Runpfile`.  |
 | `--no-color` / `-C`  | Disable colored output. Also honoured via the `NO_COLOR` environment variable.       |
 | `--dry-run` / `-n`   | Preview units without starting them (equivalent to `runp up --dry-run`).             |
-| `--debug` / `-d`     | **Deprecated.** Equivalent to `--log-level debug`.                                   |
-| `--quiet` / `-q`     | **Deprecated.** Equivalent to `--log-level warn`.                                    |
+| `--debug` / `-d`     | **Deprecated** (hidden). Equivalent to `--log-level debug`.                          |
+| `--quiet` / `-q`     | **Deprecated** (hidden). Equivalent to `--log-level warn`.                           |
 
 ## Exit codes
 
 | Code    | Meaning                                                                                                                               |
 |---------|---------------------------------------------------------------------------------------------------------------------------------------|
 | `0`     | Success                                                                                                                               |
-| `1`     | `runp validate` found errors, or an unexpected internal error                                                                         |
+| `1`     | Check failed: `runp validate` found errors, or `runp status` found units not running; also an unexpected internal error              |
 | `2`     | The Runpfile cannot be loaded (not found, invalid YAML, invalid Runpfile, fetch failure)                                              |
-| `3`     | Invalid arguments (e.g. mutually exclusive flags, missing unit name)                                                                  |
+| `3`     | Invalid arguments (unknown command or flag, mutually exclusive flags, missing or unknown unit name, unsupported `--output`)           |
 | `4`     | Variable error (e.g. `--var` for an undeclared variable, circular variable references)                                                |
-| `5`     | Execution error (root preconditions not met, undeclared variable referenced by a unit, a unit failed to start or a dependency failed) |
+| `5`     | Execution error (root preconditions not met, a unit failed to start or exited with an error, `runp reload` without a running `runp up`) |
 | `128+N` | Stopped by signal `N`: `130` after Ctrl-C (`SIGINT`), `143` after `SIGTERM`                                                           |
 
 ## Usage
@@ -705,7 +779,8 @@ If the `ready` condition of a unit fails or times out, the units depending on it
 
 ### Containers
 
-You can set the container engine using the settings file (key: `container_runner`).
+runp uses `docker`, or `podman` when docker is not installed. You can set the container engine using the
+settings file (key: `container_runner`).
 
 Example:
 
@@ -867,6 +942,7 @@ windir: ${windir}
 For host processes, you can specify a shell to execute the command.
 By default, `runp` runs `command` with `bash --noprofile --norc -eo pipefail -c` on Unix (so `bash` must be
 installed) and with `cmd /C` on Windows. The command is appended to `args` as the last argument.
+If `bash` is not in `PATH` (e.g. on Alpine), the unit fails with an error suggesting to set `shell.path`.
 
 Use `executable` and `args` instead of `command` to run a program directly, without a shell.
 
@@ -1118,7 +1194,11 @@ units:
 
 ### Disabling color output
 
-To have plain, non-colored text output set the environment variable `NO_COLOR`:
+Colors are used only when the output is a terminal: redirected output (pipes, files, CI logs) is plain text,
+without colors, carriage returns or terminal control sequences. To keep colors in a log viewer that renders
+ANSI colors (e.g. GitHub Actions), set `FORCE_COLOR=1`.
+
+To have plain, non-colored text output on a terminal set the environment variable `NO_COLOR`:
 
     NO_COLOR=1 ./bin/runp --log-level debug up -f examples/Runpfile-many-units.yml
 

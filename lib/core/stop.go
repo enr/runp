@@ -8,14 +8,12 @@ import (
 	"time"
 )
 
-// ErrReloadNotSupported is returned by StopUnit when the unit type cannot be
-// stopped from a separate process. SSH tunnels run as goroutines inside
-// runp up and have no external PID or socket to target.
-var ErrReloadNotSupported = errors.New("unit type does not support reload from a separate process")
+// ErrReloadNotSupported is returned when the unit type cannot be reloaded:
+// SSH tunnels run as goroutines inside runp up.
+var ErrReloadNotSupported = errors.New("unit type does not support reload")
 
-// StopUnit stops the running instance of a unit by probing external state.
-// It works across process boundaries so it can be called from runp reload
-// while runp up is running in another terminal.
+// StopUnit stops the running instance of a unit by probing external state
+// (PID file, container name), so it works across process boundaries.
 //
 // Returns ErrReloadNotSupported for ssh_tunnel units.
 // Returns a non-fatal error (unit not running) when the process is already
@@ -28,7 +26,7 @@ func StopUnit(unit *RunpUnit, pidDir string, envSettings *EnvironmentSettings) e
 	case unit.Container != nil:
 		return stopContainer(unit.Container, timeout, envSettings)
 	case unit.SSHTunnel != nil:
-		return fmt.Errorf("unit %q: %w: SSH tunnels run inside the runp up process and cannot be reloaded externally", unit.Name, ErrReloadNotSupported)
+		return fmt.Errorf("unit %q: %w: SSH tunnels run inside the runp up process and cannot be stopped externally", unit.Name, ErrReloadNotSupported)
 	}
 	return fmt.Errorf("unit %q has no known process type", unit.Name)
 }

@@ -3,6 +3,8 @@ package core
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -56,6 +58,62 @@ type clogger struct {
 	format  string
 	level   LogLevel
 	colors  bool
+	// writer returns the destination of the log lines: stdout for process
+	// output, stderr for the messages of runp itself. It is resolved at each
+	// write, so that redirecting os.Stdout/os.Stderr (e.g. in tests) applies.
+	writer func() io.Writer
+	// eol ends the lines: a terminal gets "\r\n" (and a leading "\r") so that
+	// the label starts at column 0 even after a child left the cursor
+	// elsewhere; pipes and files get plain "\n".
+	eol string
+}
+
+// IsTerminal reports whether f is attached to a terminal.
+func IsTerminal(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
+}
+
+// ColorEnabled reports whether colored output should be written to f:
+// colors must be requested (not disabled by --no-color or NO_COLOR) and f
+// must be a terminal, unless FORCE_COLOR is set (e.g. in CI logs that render
+// ANSI colors).
+func ColorEnabled(f *os.File, requested bool) bool {
+	if !requested {
+		return false
+	}
+	if v, ok := os.LookupEnv("FORCE_COLOR"); ok && v != "0" && v != "false" {
+		return true
+	}
+	return IsTerminal(f)
+}
+
+// output returns the destination of the lines (stdout by default).
+func (l *clogger) output() io.Writer {
+	if l.writer == nil {
+		return os.Stdout
+	}
+	return l.writer()
+}
+
+// lineEnd returns the line terminator ("\n" by default).
+func (l *clogger) lineEnd() string {
+	if l.eol == "" {
+		return "\n"
+	}
+	return l.eol
+}
+
+// setColorWriter points the color library at the logger's output. It must
+// be called with mutex held.
+func (l *clogger) setColorWriter() {
+	ct.Writer = l.output()
 }
 
 // process log color index
@@ -104,20 +162,28 @@ func (l *clogger) doWriteLine(line string) (int, error) {
 		return 0, nil
 	}
 	mutex.Lock()
-	if l.colors {
-		ct.ResetColor()
-		ct.ChangeColor(labelColors[l.idx].foreground, l.bold, labelColors[l.idx].background, false)
-	}
-	fmt.Printf(l.format, l.proc)
-	if l.colors {
-		ct.ResetColor()
-	}
-	fmt.Print(sanitized)
+	l.writeLabel()
+	out := l.output()
+	fmt.Fprint(out, sanitized)
 	if sanitized[len(sanitized)-1] != '\n' {
-		fmt.Print("\r\n")
+		fmt.Fprint(out, l.lineEnd())
 	}
 	mutex.Unlock()
 	return len(line), nil
+}
+
+// writeLabel writes the (colored) label of the logger. It must be called
+// with mutex held.
+func (l *clogger) writeLabel() {
+	if l.colors {
+		l.setColorWriter()
+		ct.ResetColor()
+		ct.ChangeColor(labelColors[l.idx].foreground, l.bold, labelColors[l.idx].background, false)
+	}
+	fmt.Fprintf(l.output(), l.format, l.proc)
+	if l.colors {
+		ct.ResetColor()
+	}
 }
 
 // Write pipes raw process output. Always printed regardless of log level.
@@ -137,19 +203,11 @@ func (l *clogger) Write(p []byte) (int, error) {
 				wrote += len(line)
 			} else {
 				mutex.Lock()
-				if l.colors {
-					ct.ResetColor()
-				}
-				if l.colors {
-					ct.ChangeColor(labelColors[l.idx].foreground, l.bold, labelColors[l.idx].background, false)
-				}
-				fmt.Printf(l.format, l.proc)
-				if l.colors {
-					ct.ResetColor()
-				}
-				fmt.Print(s)
+				l.writeLabel()
+				out := l.output()
+				fmt.Fprint(out, s)
 				if s[len(s)-1] != '\n' {
-					fmt.Print("\r\n")
+					fmt.Fprint(out, l.lineEnd())
 				}
 				mutex.Unlock()
 				wrote += len(line)
@@ -172,7 +230,7 @@ func createProcessLogger(proc string, longest int, cfg LoggerConfig) Logger {
 			level = LogLevelInfo
 		}
 	}
-	return CreateMainLoggerWithLevel(proc, longest, fmt.Sprintf("%%%ds | ", longest), level, cfg.Color)
+	return CreateLogger(os.Stdout, proc, longest, fmt.Sprintf("%%%ds | ", longest), level, ColorEnabled(os.Stdout, cfg.Color))
 }
 
 // CreateMainLogger creates a logger instance. debug=true is equivalent to
@@ -185,19 +243,37 @@ func CreateMainLogger(proc string, longest int, format string, debug bool, color
 	return CreateMainLoggerWithLevel(proc, longest, format, level, colorize)
 }
 
-// CreateMainLoggerWithLevel creates a logger instance with an explicit level.
+// CreateMainLoggerWithLevel creates a logger writing to stdout with an
+// explicit level.
 func CreateMainLoggerWithLevel(proc string, longest int, format string, level LogLevel, colorize bool) Logger {
+	return CreateLogger(os.Stdout, proc, longest, format, level, colorize)
+}
+
+// CreateLogger creates a logger writing to out. colorize is used as is: see
+// ColorEnabled to decide it.
+func CreateLogger(out *os.File, proc string, longest int, format string, level LogLevel, colorize bool) Logger {
 	n := ` `
 	if proc != "" {
 		n = proc
 	}
-	f := "\r" + format
+	eol := "\n"
+	if IsTerminal(out) {
+		format = "\r" + format
+		eol = "\r\n"
+	}
 	mutex.Lock()
 	idx := ci % len(labelColors)
 	bold := (ci/len(labelColors))%2 == 1
 	ci++
 	mutex.Unlock()
-	return &clogger{idx: idx, bold: bold, proc: n, longest: longest, format: f, level: level, colors: colorize}
+	writer := func() io.Writer { return out }
+	switch out {
+	case os.Stdout:
+		writer = func() io.Writer { return os.Stdout }
+	case os.Stderr:
+		writer = func() io.Writer { return os.Stderr }
+	}
+	return &clogger{idx: idx, bold: bold, proc: n, longest: longest, format: format, level: level, colors: colorize, writer: writer, eol: eol}
 }
 
 // ResetColor resets the foreground and background to original colors
