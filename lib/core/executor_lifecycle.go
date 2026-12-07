@@ -10,7 +10,7 @@ import (
 
 // monitorProcessExit waits for cmd in the background. The exit error is
 // stored in *exitErr (if not nil) before pwg is released.
-func (e *RunpfileExecutor) monitorProcessExit(cmd RunpCommand, process RunpProcess, logger Logger, appContext *ApplicationContext, pwg *sync.WaitGroup, exitErr *error) {
+func (e *RunpfileExecutor) monitorProcessExit(cmd RunpCommand, process RunpProcess, logger Logger, appContext *ApplicationContext, pwg *sync.WaitGroup, exitErr *error, gen int) {
 	exit := make(chan error, 1)
 	go func() {
 		defer func() {
@@ -43,6 +43,10 @@ func (e *RunpfileExecutor) monitorProcessExit(cmd RunpCommand, process RunpProce
 		}
 		if err != nil {
 			if e.isGracefulShutdown(err, process, logger) {
+				return
+			}
+			if e.superseded(process.ID(), gen) {
+				logger.Debugf("Process %s stopped for reload: %v", process.ID(), err)
 				return
 			}
 			e.handleProcessError(err, process, logger, appContext)

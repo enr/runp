@@ -174,17 +174,17 @@ Run this in a separate shell while `runp up` is active.
 
     runp reload web
     runp reload --file ./infra/Runpfile api
-    runp reload --var DB_HOST=localhost --key-env RUNP_SECRET_KEY api
 
 > [!NOTE]
 > Flags must be placed **before** the unit name: flags after it are ignored.
 
-`reload` accepts the same `--file`, `--checksum`, `--var`, `--key` and `--key-env` flags as `runp up`; pass the
-same values so that the unit is restarted with the same configuration.
+`reload` asks the `runp up` process running the same Runpfile to restart the unit: `runp up` stops the running
+instance and starts a new one with its own variables and secret key, and its output keeps appearing in the shell
+running `runp up`. The other units are not affected, and the stopped instance is not reported as a failure.
+`reload` returns once the new instance has started or, for units with a `ready` condition, once it is ready.
 
-The running instance is stopped (host units through their PID file, container units through the container
-engine), then the unit is started again **in the shell running `reload`**, which keeps running until the unit
-exits. SSH tunnel units are not supported by `reload`.
+If no `runp up` is running for the Runpfile, `reload` fails with exit code 5. The `--var`, `--key` and
+`--key-env` flags are accepted for compatibility but ignored. SSH tunnel units are not supported by `reload`.
 
 ### runp encrypt
 
