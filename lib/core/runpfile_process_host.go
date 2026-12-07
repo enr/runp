@@ -207,6 +207,10 @@ func (p *HostProcess) resolveShell() (string, []string, error) {
 	if p.Shell.Path != "" {
 		// The args are expanded with the command line by the caller.
 		shell = Shell{Path: newCliPreprocessor(p.vars).process(p.Shell.Path), Args: p.Shell.Args}
+	} else if _, err := exec.LookPath(shell.Path); err != nil {
+		// Minimal images (e.g. Alpine) often have no bash: say so plainly
+		// instead of failing with a bare "executable file not found".
+		return "", nil, fmt.Errorf("unit %s: %s not found in PATH: command is run with %q by default; install it, or set shell.path on the unit (e.g. shell: {path: /bin/sh, args: [-c]})", p.ID(), shell.Path, shell.Path)
 	}
 	return shell.Path, append(shell.Args, shellCommand), nil
 }

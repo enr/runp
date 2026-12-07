@@ -10,6 +10,37 @@ In addition to running containers, Runp orchestrates host processes and SSH tunn
 
 Designed to streamline the complete setup of development environments with a unified configuration approach.
 
+## Install
+
+With Go 1.25 or later:
+
+```
+go install github.com/enr/runp/cmd/runp@latest
+```
+
+Or download a prebuilt binary from the [latest release](https://github.com/enr/runp/releases/latest)
+(`linux_amd64`, `linux_arm64`, `darwin_arm64`, `windows_amd64`), for example on Linux:
+
+```
+VERSION=0.13.1
+curl -fsSLO "https://github.com/enr/runp/releases/download/v${VERSION}/runp-${VERSION}_linux_amd64.zip"
+unzip "runp-${VERSION}_linux_amd64.zip"
+sudo install "runp-${VERSION}_linux_amd64/runp" /usr/local/bin/runp
+runp --version
+```
+
+Each release publishes `runp-<version>_checksums.txt` to verify the archives.
+
+Host units run their `command` with `bash` on Linux and macOS (`cmd` on Windows); container units need
+`docker`, or `podman` (used automatically when docker is not installed).
+
+## Quick start
+
+```
+runp init        # writes a commented starter Runpfile
+runp up          # starts its units; Ctrl-C stops them
+```
+
 ## Usage
 
 Define your system configuration in a Runpfile:
@@ -61,6 +92,16 @@ Execute Runp:
 
 ```
 runp up -f /path/to/Runpfile
+```
+
+Other everyday commands:
+
+```
+runp ls                     # list the units
+runp validate               # check the Runpfile (exit 1 on errors)
+runp status                 # which units are running (exit 1 if any is not)
+runp reload web             # restart one unit of the running stack, from another shell
+runp ls -o json | jq        # data on stdout, messages on stderr
 ```
 
 For additional examples, see the [examples directory](examples/).  
@@ -158,7 +199,13 @@ Note that `await:` on the source unit would delay the start of the source unit i
 
 Clone or download the repository.
 
-Build the project (binaries will be created in `bin/`):
+Build the project with plain Go:
+
+```
+go build -o bin/runp ./cmd/runp
+```
+
+or with the release scripts, which also set the version (binaries will be created in `bin/`):
 
 ```
 ./.sdlc/build

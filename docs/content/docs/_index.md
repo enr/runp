@@ -82,6 +82,37 @@ units:
         port: 5432
 ```
 
+## Install
+
+With Go 1.25 or later:
+
+```
+go install github.com/enr/runp/cmd/runp@latest
+```
+
+Or download a prebuilt binary from the [latest release](https://github.com/enr/runp/releases/latest)
+(`linux_amd64`, `linux_arm64`, `darwin_arm64`, `windows_amd64`), for example on Linux:
+
+```
+VERSION=0.13.1
+curl -fsSLO "https://github.com/enr/runp/releases/download/v${VERSION}/runp-${VERSION}_linux_amd64.zip"
+unzip "runp-${VERSION}_linux_amd64.zip"
+sudo install "runp-${VERSION}_linux_amd64/runp" /usr/local/bin/runp
+runp --version
+```
+
+Each release publishes `runp-<version>_checksums.txt` to verify the archives.
+
+Host units run their `command` with `bash` on Linux and macOS (`cmd` on Windows); container units need
+`docker`, or `podman` (used automatically when docker is not installed).
+
+## Quick start
+
+```
+runp init        # writes a commented starter Runpfile
+runp up          # starts its units; Ctrl-C stops them
+```
+
 ## Commands
 
 ### Output conventions
@@ -267,7 +298,7 @@ Supported keys:
 
 | Key                | Default  | Description                                            |
 |--------------------|----------|--------------------------------------------------------|
-| `container_runner` | `docker` | Container runtime executable used for container units. |
+| `container_runner` | `docker` (`podman` when docker is not installed) | Container runtime executable used for container units. |
 
 ### runp completion
 
@@ -748,7 +779,8 @@ If the `ready` condition of a unit fails or times out, the units depending on it
 
 ### Containers
 
-You can set the container engine using the settings file (key: `container_runner`).
+runp uses `docker`, or `podman` when docker is not installed. You can set the container engine using the
+settings file (key: `container_runner`).
 
 Example:
 
@@ -910,6 +942,7 @@ windir: ${windir}
 For host processes, you can specify a shell to execute the command.
 By default, `runp` runs `command` with `bash --noprofile --norc -eo pipefail -c` on Unix (so `bash` must be
 installed) and with `cmd /C` on Windows. The command is appended to `args` as the last argument.
+If `bash` is not in `PATH` (e.g. on Alpine), the unit fails with an error suggesting to set `shell.path`.
 
 Use `executable` and `args` instead of `command` to run a program directly, without a shell.
 
