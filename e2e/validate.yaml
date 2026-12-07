@@ -20,11 +20,11 @@ specs:
         equals_to: 1
       output:
         stdout:
+          is_empty: true
+        stderr:
           contains_all:
             - invalid
             - not declared in vars
-        stderr:
-          is_empty: true
 
   validate_cycle:
     description: circular depends_on is detected and reported as exit 1
@@ -41,11 +41,9 @@ specs:
       status:
         equals_to: 1
       output:
-        stdout:
+        stderr:
           contains_all:
             - circular
-        stderr:
-          is_empty: true
 
   validate_unknown_var:
     description: variable reference not declared in vars section exits 1
@@ -62,12 +60,10 @@ specs:
       status:
         equals_to: 1
       output:
-        stdout:
+        stderr:
           contains_all:
             - undefined_var
             - not declared in vars
-        stderr:
-          is_empty: true
 
   validate_file_not_found:
     description: validate with missing file exits 2
@@ -121,10 +117,10 @@ specs:
         equals_to: 0
       output:
         stdout:
-          contains_all:
-            - valid
-        stderr:
           is_empty: true
+        stderr:
+          contains_all:
+            - is valid
 
   up_cycle_reports_cause:
     description: runp up on a circular depends_on fails with exit 5 and reports the cycle
@@ -161,7 +157,29 @@ specs:
         equals_to: 0
       output:
         stdout:
-          contains_all:
-            - valid
-        stderr:
           is_empty: true
+        stderr:
+          contains_all:
+            - is valid
+
+  validate_json:
+    description: validate --output json reports errors as JSON on stdout
+    command:
+      working_dir: ..
+      exe: bin/runp
+      ext:
+        windows: .exe
+      args:
+        - "validate"
+        - "--output"
+        - "json"
+        - "--file"
+        - "examples/Runpfile-validate-cycle.yml"
+    expectations:
+      status:
+        equals_to: 1
+      output:
+        stdout:
+          contains_all:
+            - '"valid": false'
+            - circular

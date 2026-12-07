@@ -15,7 +15,7 @@ var completionShells = []string{"bash", "zsh", "fish"}
 
 var commandCompletion = cli.Command{
 	Name:  "completion",
-	Usage: "completion [bash|zsh|fish]",
+	Usage: "Print the shell completion script (bash, zsh, fish)",
 	Description: `Print the shell completion script for runp to stdout. Source it in your shell
 profile to enable tab completion for subcommands, flags, and unit names.
 
@@ -185,7 +185,7 @@ const fishCompletion = `# runp fish completion
 
 function __fish_runp_no_subcommand
     for word in (commandline -opc)[2..-1]
-        if contains -- $word up list ls status ps validate reload encrypt config completion help h
+        if contains -- $word up init list ls status ps validate reload encrypt config completion help h
             return 1
         end
     end
@@ -210,20 +210,19 @@ end
 
 # Global flags
 complete -c runp -n '__fish_runp_no_subcommand' -s l -l log-level -x -a 'trace debug info warn error' -d 'Log verbosity'
-complete -c runp -n '__fish_runp_no_subcommand' -s d -l debug -d 'Deprecated: use --log-level debug'
-complete -c runp -n '__fish_runp_no_subcommand' -s q -l quiet -d 'Deprecated: use --log-level warn'
 complete -c runp -n '__fish_runp_no_subcommand' -s C -l no-color -d 'Disable colored output'
 complete -c runp -n '__fish_runp_no_subcommand' -s f -l file -r -F -d 'Path to Runpfile'
-complete -c runp -n '__fish_runp_no_subcommand' -s n -l dry-run -d 'Print what would be executed'
+complete -c runp -n '__fish_runp_no_subcommand' -s n -l dry-run -d 'Print the units that would start'
 complete -c runp -n '__fish_runp_no_subcommand' -s h -l help -d 'Show help'
 complete -c runp -n '__fish_runp_no_subcommand' -s v -l version -d 'Print the version'
 
 # Subcommands
-complete -c runp -f -n '__fish_runp_no_subcommand' -a up -d 'Start all processes defined in the Runpfile'
-complete -c runp -f -n '__fish_runp_no_subcommand' -a 'list ls' -d 'List all units defined in the Runpfile'
-complete -c runp -f -n '__fish_runp_no_subcommand' -a 'status ps' -d 'Show runtime status of all units'
-complete -c runp -f -n '__fish_runp_no_subcommand' -a validate -d 'Validate the Runpfile'
-complete -c runp -f -n '__fish_runp_no_subcommand' -a reload -d 'Stop and restart a single unit'
+complete -c runp -f -n '__fish_runp_no_subcommand' -a up -d 'Start the units of the Runpfile'
+complete -c runp -f -n '__fish_runp_no_subcommand' -a init -d 'Create a starter Runpfile'
+complete -c runp -f -n '__fish_runp_no_subcommand' -a 'list ls' -d 'List the units of the Runpfile'
+complete -c runp -f -n '__fish_runp_no_subcommand' -a 'status ps' -d 'Show which units are running'
+complete -c runp -f -n '__fish_runp_no_subcommand' -a validate -d 'Check the Runpfile'
+complete -c runp -f -n '__fish_runp_no_subcommand' -a reload -d 'Restart one unit of the running stack'
 complete -c runp -f -n '__fish_runp_no_subcommand' -a encrypt -d 'Encrypt a secret value'
 complete -c runp -f -n '__fish_runp_no_subcommand' -a config -d 'Manage runp user settings'
 complete -c runp -f -n '__fish_runp_no_subcommand' -a completion -d 'Print shell completion script'
@@ -234,19 +233,23 @@ for cmd in up list ls status ps validate reload
     complete -c runp -n "__fish_runp_using_subcommand $cmd" -s f -l file -r -F -d 'Path to Runpfile or HTTP/HTTPS URL'
     complete -c runp -n "__fish_runp_using_subcommand $cmd" -l checksum -x -d 'Expected SHA-256 checksum (sha256:<hex>)'
 end
-for cmd in up list ls reload
+for cmd in up list ls
     complete -c runp -n "__fish_runp_using_subcommand $cmd" -s V -l var -x -d 'Runtime variable (key=value)'
 end
-for cmd in up reload encrypt
+for cmd in up encrypt
     complete -c runp -n "__fish_runp_using_subcommand $cmd" -s k -l key -x -d 'Secret key (prefer --key-env)'
     complete -c runp -n "__fish_runp_using_subcommand $cmd" -l key-env -x -a '(set -nx)' -d 'Env var containing the secret key'
 end
 
 # up
-complete -c runp -n '__fish_runp_using_subcommand up' -s n -l dry-run -d 'Print what would be executed'
+complete -c runp -n '__fish_runp_using_subcommand up' -s n -l dry-run -d 'Print the units that would start'
 
-# list
-complete -c runp -n '__fish_runp_using_subcommand list ls' -s o -l output -x -a 'table json' -d 'Output format'
+# init
+complete -c runp -n '__fish_runp_using_subcommand init' -s f -l file -r -F -d 'Path of the Runpfile to create'
+complete -c runp -n '__fish_runp_using_subcommand init' -l force -d 'Overwrite an existing file'
+
+# output format
+complete -c runp -n '__fish_runp_using_subcommand up list ls status ps validate' -s o -l output -x -a 'table json' -d 'Output format'
 
 # reload: unit names
 complete -c runp -f -n '__fish_runp_using_subcommand reload' -a '(__fish_runp_args)' -d 'Unit'

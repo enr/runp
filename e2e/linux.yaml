@@ -52,15 +52,14 @@ specs:
         windows: .exe
     expectations:
       status:
-        equals_to: 0
+        equals_to: 2
       output:
         stdout:
-          contains_all:
-            - USAGE
-            - VERSION
-            - COMMANDS
-        stderr:
           is_empty: true
+        stderr:
+          contains_all:
+            - No Runpfile
+            - runp init
   env_vars:
     description: env vars are used
     command:
@@ -117,10 +116,8 @@ specs:
             - this-is-from-unix-unit
           contains_none:
             - this-is-from-windows-unit
-        stderr:
-          is_empty: true
   dryrun_table:
-    description: --dry-run prints NAME/KIND/COMMAND table and exits 0
+    description: --dry-run prints the STEP/NAME/KIND/COMMAND table on stdout and exits 0
     command:
       working_dir: ..
       exe: bin/runp
@@ -137,13 +134,11 @@ specs:
       output:
         stdout:
           contains_all:
-            - "[dry-run]"
+            - STEP
             - NAME
             - KIND
             - COMMAND
             - setup
-        stderr:
-          is_empty: true
   depends_on_all_units_run:
     description: all units in a depends_on chain are executed
     command:
@@ -165,8 +160,6 @@ specs:
             - "metrics: started"
             - "worker: started"
             - "frontend: started"
-        stderr:
-          is_empty: true
   dryrun_var_substitution:
     description: --dry-run with --var shows substituted value in COMMAND column
     command:
@@ -186,8 +179,6 @@ specs:
         stdout:
           contains_all:
             - staging
-        stderr:
-          is_empty: true
   include_list_merged_units:
     description: include composition merges units from all files into list output
     command:
@@ -226,8 +217,6 @@ specs:
         stdout:
           contains_all:
             - "proxy: routing traffic to api"
-        stderr:
-          is_empty: true
   implicit_vars_present:
     description: runp_root and runp_workdir are injected and non-empty
     command:

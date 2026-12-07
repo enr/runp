@@ -249,7 +249,7 @@ func loadRunpfileFromPath(runpfile runpfileSource, visited map[string]runpfileSo
 		}
 	}
 	if runpfile.importedBy == "" {
-		ui.WriteLinef("Runpfile root directory: %s", rf.Root)
+		ui.Debugf("Runpfile root directory: %s", rf.Root)
 		project := rf.ProjectID()
 		for _, unit := range rf.Units {
 			if unit.Container != nil {

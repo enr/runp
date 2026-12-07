@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -334,16 +335,42 @@ func (e *RunpfileExecutor) Start() error {
 	wg.Wait()
 	e.waitUntilIdle()
 
-	exited := e.exitErrorCount()
-	switch {
-	case len(errs) > 0 && exited > 0:
-		return fmt.Errorf("%d unit(s) failed to start, %d unit(s) exited with an error", len(errs), exited)
-	case len(errs) > 0:
-		return fmt.Errorf("%d unit(s) failed to start", len(errs))
-	case exited > 0:
-		return fmt.Errorf("%d unit(s) exited with an error", exited)
+	e.exitMu.Lock()
+	exitErrs := append([]error{}, e.exitErrs...)
+	e.exitMu.Unlock()
+	return startOutcome(errs, exitErrs)
+}
+
+// startOutcome summarizes the failures of a run on one line, naming the
+// units: "1 unit failed to start: ...; 2 units exited with an error: ...".
+func startOutcome(startErrs, exitErrs []error) error {
+	var parts []string
+	if len(startErrs) > 0 {
+		parts = append(parts, fmt.Sprintf("%s failed to start: %s", plural(len(startErrs), "unit"), joinErrors(startErrs)))
 	}
-	return nil
+	if len(exitErrs) > 0 {
+		parts = append(parts, fmt.Sprintf("%s exited with an error: %s", plural(len(exitErrs), "unit"), joinErrors(exitErrs)))
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(parts, "; "))
+}
+
+func joinErrors(errs []error) string {
+	msgs := make([]string, 0, len(errs))
+	for _, err := range errs {
+		msgs = append(msgs, err.Error())
+	}
+	sort.Strings(msgs)
+	return strings.Join(msgs, ", ")
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // activeUnits returns a Runpfile holding the units of rf not in skipped.
@@ -367,10 +394,7 @@ func reportSkippedUnits(skipped map[string]bool) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	ui.WriteLinef("Units skipped due to unsatisfied preconditions: %v", names)
-	for _, name := range names {
-		ui.WriteLinef("Skipping unit: %s", name)
-	}
+	ui.WriteLinef("Skipping %s (preconditions not satisfied): %s", plural(len(names), "unit"), strings.Join(names, ", "))
 }
 
 // stopOrder returns the process IDs of each layer, in launch order.
@@ -550,27 +574,8 @@ func (e *RunpfileExecutor) runUnit(unit *RunpUnit, ready func(error)) error {
 		return fmt.Errorf("unit %s stopped: %w", unit.Name, errShuttingDown)
 	}
 
-	rc := unit.Ready.expand(unit.vars)
-	if rc.IsSet() {
-		// Output is read in a background goroutine so that AwaitReady can
-		// scan it for the ready pattern. runUnit returns as soon as readiness
-		// is known; the process keeps running and is tracked by e.running.
-		lineCh := make(chan string, 128)
-		go e.readProcessOutputToChannel(r, process, logger, lineCh)
-		if err := AwaitReady(rc, lineCh, exited, logger); err != nil {
-			if e.isAborted() || appContext.IsShuttingDown() {
-				// The process was stopped by the shutdown, not a real failure.
-				return fmt.Errorf("unit %s not ready: %w", unit.Name, errShuttingDown)
-			}
-			logger.WriteLinef("Readiness check failed for unit %s: %v", unit.Name, err)
-			readyErr := fmt.Errorf("readiness check failed: %w", err)
-			ready(readyErr)
-			// A failed readiness fails the run even without dependents: the
-			// caller stops the running units.
-			return fmt.Errorf("unit %s: %w", unit.Name, readyErr)
-		}
-		ready(nil)
-		return nil
+	if rc := unit.Ready.expand(unit.vars); rc.IsSet() {
+		return e.awaitReadyCondition(unit, rc, r, exited, process, logger, ready)
 	}
 
 	// Readiness depends on the exit of the process, not on the end of its
@@ -595,6 +600,29 @@ func (e *RunpfileExecutor) runUnit(unit *RunpUnit, ready func(error)) error {
 	} else {
 		ready(nil)
 	}
+	return nil
+}
+
+// awaitReadyCondition reads the output of a started unit and waits for its
+// ready condition. Output is read in a background goroutine so that
+// AwaitReady can scan it for the ready pattern; it returns as soon as
+// readiness is known, while the process keeps running (tracked by e.running).
+func (e *RunpfileExecutor) awaitReadyCondition(unit *RunpUnit, rc ReadyCondition, r *os.File, exited <-chan error, process RunpProcess, logger Logger, ready func(error)) error {
+	lineCh := make(chan string, 128)
+	go e.readProcessOutputToChannel(r, process, logger, lineCh)
+	if err := AwaitReady(rc, lineCh, exited, logger); err != nil {
+		if e.isAborted() || GetApplicationContext().IsShuttingDown() {
+			// The process was stopped by the shutdown, not a real failure.
+			return fmt.Errorf("unit %s not ready: %w", unit.Name, errShuttingDown)
+		}
+		logger.WriteLinef("✗ %s readiness check failed: %v", unit.Name, err)
+		readyErr := fmt.Errorf("readiness check failed: %w", err)
+		ready(readyErr)
+		// A failed readiness fails the run even without dependents: the
+		// caller stops the running units.
+		return fmt.Errorf("unit %s: %w", unit.Name, readyErr)
+	}
+	ready(nil)
 	return nil
 }
 

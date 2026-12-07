@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/urfave/cli/v2"
 )
 
 // runCompletion runs the app in completion mode and returns the candidates.
@@ -100,7 +102,9 @@ func TestDoCompletionScripts(t *testing.T) {
 func TestFishCompletionCoversCommands(t *testing.T) {
 	app := newApp()
 	for _, f := range app.Flags {
-		checkFishFlag(t, "global", f.Names())
+		if isVisible(f) {
+			checkFishFlag(t, "global", f.Names())
+		}
 	}
 	for _, cmd := range app.Commands {
 		for _, name := range cmd.Names() {
@@ -109,7 +113,9 @@ func TestFishCompletionCoversCommands(t *testing.T) {
 			}
 		}
 		for _, f := range cmd.Flags {
-			checkFishFlag(t, cmd.Name, f.Names())
+			if isVisible(f) {
+				checkFishFlag(t, cmd.Name, f.Names())
+			}
 		}
 		for _, sub := range cmd.Subcommands {
 			if !strings.Contains(fishCompletion, "-a "+sub.Name+" ") {
@@ -117,6 +123,13 @@ func TestFishCompletionCoversCommands(t *testing.T) {
 			}
 		}
 	}
+}
+
+// isVisible reports whether f is shown in help: hidden (deprecated or
+// ignored) flags are not completed.
+func isVisible(f cli.Flag) bool {
+	v, ok := f.(cli.VisibleFlag)
+	return !ok || v.IsVisible()
 }
 
 func checkFishFlag(t *testing.T, where string, names []string) {

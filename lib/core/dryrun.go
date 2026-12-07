@@ -8,12 +8,17 @@ import (
 
 // UnitPreview describes what a unit would do when started.
 type UnitPreview struct {
-	Name       string
-	Kind       string
-	Command    string
-	WorkDir    string
-	Skipped    bool
-	SkipReason string
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Command string `json:"command"`
+	WorkDir string `json:"workdir"`
+	// Step is the position of the unit in the start order: units of the
+	// same step start together, after the units of the previous steps they
+	// depend on. It is 0 for skipped units and when the order is invalid.
+	Step       int      `json:"step"`
+	DependsOn  []string `json:"depends_on"`
+	Skipped    bool     `json:"skipped"`
+	SkipReason string   `json:"skip_reason,omitempty"`
 }
 
 // DryRunPreviews initializes all units and returns a resolved summary for each
@@ -24,6 +29,15 @@ func (e *RunpfileExecutor) DryRunPreviews() []UnitPreview {
 	e.initializeUnits()
 	skipped := e.skippedUnits()
 
+	steps := map[string]int{}
+	if layers, err := TopologicalLayers(e.rf.Units, skipped); err == nil {
+		for i, layer := range layers {
+			for _, name := range layer {
+				steps[name] = i + 1
+			}
+		}
+	}
+
 	previews := make([]UnitPreview, 0, len(e.rf.Units))
 	for _, unit := range e.rf.Units {
 		process := unit.Process()
@@ -32,7 +46,10 @@ func (e *RunpfileExecutor) DryRunPreviews() []UnitPreview {
 			Kind:    unitKind(unit),
 			Command: unitCommandSummary(unit, e.rf.Vars),
 			Skipped: skipped[unit.Name],
+			Step:    steps[unit.Name],
 		}
+		preview.DependsOn = append([]string{}, unit.DependsOn...)
+		sort.Strings(preview.DependsOn)
 		if skipped[unit.Name] {
 			preview.SkipReason = "preconditions not satisfied"
 		}
@@ -42,7 +59,18 @@ func (e *RunpfileExecutor) DryRunPreviews() []UnitPreview {
 		previews = append(previews, preview)
 	}
 
+	// Start order, skipped units last.
 	sort.Slice(previews, func(i, j int) bool {
+		si, sj := previews[i].Step, previews[j].Step
+		if si == 0 {
+			si = len(previews) + 1
+		}
+		if sj == 0 {
+			sj = len(previews) + 1
+		}
+		if si != sj {
+			return si < sj
+		}
 		return previews[i].Name < previews[j].Name
 	})
 	return previews

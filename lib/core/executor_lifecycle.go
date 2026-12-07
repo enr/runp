@@ -1,10 +1,10 @@
 package core
 
 import (
-	"bytes"
+	"errors"
 	"fmt"
-	"os"
 	"os/exec"
+	"strings"
 	"sync"
 )
 
@@ -22,7 +22,7 @@ func (e *RunpfileExecutor) monitorProcessExit(cmd RunpCommand, process RunpProce
 		exit <- cmd.Wait()
 		// The command line holds expanded vars (possibly secrets): it is
 		// logged only at debug level, when the process starts.
-		logger.WriteLinef("Process %s finished", process.ID())
+		logger.Debugf("Process %s finished", process.ID())
 	}()
 
 	go func() {
@@ -50,7 +50,7 @@ func (e *RunpfileExecutor) monitorProcessExit(cmd RunpCommand, process RunpProce
 				return
 			}
 			e.handleProcessError(err, process, logger, appContext)
-			e.recordExitError(fmt.Errorf("unit %s: %w", process.ID(), err))
+			e.recordExitError(fmt.Errorf("%s %s", process.ID(), describeExit(err)))
 		} else {
 			logger.WriteLinef("Process %s completed successfully", process.ID())
 		}
@@ -91,17 +91,40 @@ func (e *RunpfileExecutor) isGracefulShutdown(err error, process RunpProcess, lo
 }
 
 func (e *RunpfileExecutor) handleProcessError(err error, process RunpProcess, logger Logger, appContext *ApplicationContext) {
-	switch err.(type) {
-	case *os.SyscallError:
-		logger.WriteLinef("System call error in process %s: %s", process.ID(), err.Error())
-	default:
-		logger.WriteLinef("Unexpected error type in process %s: %T", process.ID(), err)
+	logger.WriteLinef("✗ %s %s", process.ID(), describeExit(err))
+	appContext.AddReport(fmt.Sprintf("%s %s", process.ID(), describeExit(err)))
+	if appContext.IsShuttingDown() || e.isAborted() {
+		return
 	}
+	// A failed unit does not stop the others: say so, so that a quiet
+	// terminal is not mistaken for a hang.
+	others := 0
+	for id := range appContext.GetRunningProcesses() {
+		if id != process.ID() {
+			others++
+		}
+	}
+	if others > 0 {
+		ui.WriteLinef("%s still running: runp will exit with an error when they finish (Ctrl-C to stop now)", plural(others, "other unit"))
+	}
+}
 
-	logger.WriteLinef("Error occurred while running process %s: running process %s: %v", process.ID(), process.ID(), err)
-
-	var b bytes.Buffer
-	fmt.Fprintf(&b, "Error type %T occurred in process %s: %s", err, process.ID(), err.Error())
-	logger.Write(b.Bytes())
-	appContext.AddReport(err.Error())
+// describeExit describes how a process ended, e.g. "exited with code 7
+// (command not found)" or "was killed by signal: killed".
+func describeExit(err error) string {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		code := exitErr.ExitCode()
+		if code < 0 {
+			return "was " + strings.TrimPrefix(exitErr.Error(), "signal: ") + " (killed by signal)"
+		}
+		switch code {
+		case 126:
+			return fmt.Sprintf("exited with code %d (command not executable)", code)
+		case 127:
+			return fmt.Sprintf("exited with code %d (command not found)", code)
+		}
+		return fmt.Sprintf("exited with code %d", code)
+	}
+	return "failed: " + err.Error()
 }
