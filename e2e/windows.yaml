@@ -52,15 +52,14 @@ specs:
         windows: .exe
     expectations:
       status:
-        equals_to: 0
+        equals_to: 2
       output:
         stdout:
-          contains_all:
-            - USAGE
-            - VERSION
-            - COMMANDS
-        stderr:
           is_empty: true
+        stderr:
+          contains_all:
+            - No Runpfile
+            - runp init
   env_vars:
     description: env vars are used
     command:
@@ -138,4 +137,5 @@ specs:
           contains_none:
             - this-is-from-unix-unit
         stderr:
-          is_empty: true
+          contains_all:
+            - "Skipping 1 unit (preconditions not satisfied): unix"

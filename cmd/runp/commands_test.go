@@ -1025,12 +1025,18 @@ func captureStdout(t *testing.T, fn func()) string {
 		t.Fatalf("captureStdout: os.Pipe: %v", err)
 	}
 	os.Stdout = w
+	// Read while fn writes: a pipe holds only a few KB (less on Windows), and
+	// a writer facing a full pipe nobody reads blocks forever.
+	done := make(chan string)
+	go func() {
+		var buf strings.Builder
+		io.Copy(&buf, r)
+		done <- buf.String()
+	}()
 	fn()
 	w.Close()
 	os.Stdout = old
-	var buf strings.Builder
-	io.Copy(&buf, r)
-	return buf.String()
+	return <-done
 }
 
 // reload must prepare the Runpfile exactly like up: --var overrides, implicit

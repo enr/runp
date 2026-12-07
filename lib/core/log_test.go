@@ -24,13 +24,18 @@ func captureOutput(f func(), t *testing.T) string {
 	}()
 	os.Stdout = w
 	os.Stderr = w
+	// Read while f writes: a full pipe nobody reads blocks the writer.
+	done := make(chan []byte)
+	go func() {
+		out, _ := ioutil.ReadAll(r)
+		done <- out
+	}()
 	f()
 	err = w.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _ := ioutil.ReadAll(r)
-	return string(out)
+	return string(<-done)
 }
 
 // remove "\r", "\r\n" and "\n" from the string if at start or end
