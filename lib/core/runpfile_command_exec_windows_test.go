@@ -55,7 +55,7 @@ func isAcceptableWindowsTerminationError(err error) bool {
 }
 
 func TestExecCommandWrapper(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -204,7 +204,7 @@ func TestExecCommandWrapper(t *testing.T) {
 }
 
 func TestExecCommandStopper(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})

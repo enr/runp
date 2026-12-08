@@ -16,7 +16,7 @@ import (
 
 func newLifetimeExecutor(t *testing.T, spec string) *RunpfileExecutor {
 	t.Helper()
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	rf := &Runpfile{}
 	if err := unmarshalStrict([]byte(spec), rf); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -29,6 +29,9 @@ func newLifetimeExecutor(t *testing.T, spec string) *RunpfileExecutor {
 		rf:            rf,
 		LoggerFactory: createStubLogger,
 		newPipe:       os.Pipe,
+		// Created here and not lazily by Start, so that abort can be called
+		// from the test goroutine while Start runs.
+		aborted: make(chan struct{}),
 	}
 }
 

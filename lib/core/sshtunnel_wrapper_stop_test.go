@@ -8,7 +8,7 @@ import (
 // Stop must close the local listener so that Wait returns and the tunnel
 // stops accepting connections.
 func TestSSHTunnelCommandWrapper_StopEndsWait(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	c := &SSHTunnelCommandWrapper{localAddress: "127.0.0.1:0"}
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()

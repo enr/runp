@@ -4,9 +4,9 @@ package core
 
 import (
 	"fmt"
-	"io/ioutil"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -45,7 +45,7 @@ func sshServerConfig(user, secret, key string) (*ssh.ServerConfig, error) {
 			return nil, fmt.Errorf("password rejected for %q", c.User())
 		},
 	}
-	keyBytes, err := ioutil.ReadFile(key)
+	keyBytes, err := os.ReadFile(key)
 	if err != nil {
 		return nil, err
 	}
@@ -75,9 +75,15 @@ func startSSHServer(listener net.Listener, config *ssh.ServerConfig, t *testing.
 	}()
 }
 
+// httpServer serves stubResponse on e. It listens before returning, so
+// that clients never race the server start.
 func httpServer(e Endpoint, stubResponse string, t *testing.T) *http.Server {
+	t.Helper()
+	l, err := net.Listen("tcp", e.String())
+	if err != nil {
+		t.Fatalf("listen %s: %v", e.String(), err)
+	}
 	ts := &http.Server{
-		Addr: e.String(),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintln(w, stubResponse)
 		}),
@@ -85,9 +91,6 @@ func httpServer(e Endpoint, stubResponse string, t *testing.T) *http.Server {
 		WriteTimeout:   2 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
-	go func() {
-		t.Log(ts.ListenAndServe())
-
-	}()
+	go ts.Serve(l) //nolint:errcheck // returns http.ErrServerClosed on Close
 	return ts
 }

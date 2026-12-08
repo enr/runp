@@ -11,7 +11,7 @@ import (
 )
 
 func TestHostProcessEnvWithVarsWindows(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})

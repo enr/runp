@@ -52,7 +52,7 @@ func writeKnownHostsFile(t *testing.T, hostPattern, pubKeyLine string) string {
 // This test exposes the MITM vulnerability: it FAILs before the fix
 // (InsecureIgnoreHostKey allows any key) and PASSes after it.
 func TestSSHTunnelProcess_HostKeyVerification_RejectsWrongKey(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: true, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: true, Color: false})
 
 	sshUser := "test"
 	sshSecret := "test"
@@ -167,7 +167,7 @@ func serveExecSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
 // silently succeeding.  Before the fix, session.Run() errors were discarded
 // and the function always returned nil — making VerifyPreconditions useless.
 func TestExecuteCmd_FailingCommandReturnsError(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: true, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: true, Color: false})
 
 	sshUser := "test"
 	sshSecret := "test"
@@ -207,7 +207,7 @@ func TestExecuteCmd_FailingCommandReturnsError(t *testing.T) {
 // TestSSHTunnelProcess_HostKeyVerification_AcceptsCorrectKey verifies that
 // ssh.Dial succeeds when the server presents the key in known_hosts.
 func TestSSHTunnelProcess_HostKeyVerification_AcceptsCorrectKey(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: true, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: true, Color: false})
 
 	sshUser := "test"
 	sshSecret := "test"

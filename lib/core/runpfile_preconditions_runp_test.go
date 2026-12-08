@@ -21,7 +21,7 @@ var testCases = []runpPreconditionTestCase{
 
 func TestRunpVersionPrecondition(t *testing.T) {
 
-	ui = CreateMainLogger(" ", 6, "%s> ", true, false)
+	useTestLogger(t, LoggerConfig{Debug: true})
 	for _, c := range testCases {
 		// current version
 		Version = c.current

@@ -13,7 +13,7 @@ import (
 )
 
 func TestExecCommandWrapper(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -159,7 +159,7 @@ func TestExecCommandWrapper(t *testing.T) {
 }
 
 func TestExecCommandStopper(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -366,7 +366,7 @@ func TestExecCommandStopper(t *testing.T) {
 // When the shell exits on SIGTERM but a child ignores it, the child must be
 // killed at the end of the stop timeout, not left running.
 func TestStopProcessKillsGroupAfterLeaderExit(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	cmd := exec.Command("bash", "-c", `sh -c 'trap "" TERM; sleep 60' & wait`)
 	configureProcessAttributes(cmd)
 	w := &ExecCommandWrapper{cmd: cmd}

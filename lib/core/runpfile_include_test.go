@@ -31,14 +31,14 @@ var koTestCases = []includesTestCase{
 }
 
 func TestIncludeOk(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
 	for _, it := range okTestCases {
 		rp, err := LoadRunpfileFromPath(it.runpfilePath)
 		if err != nil {
-			t.Fatalf("Runppfile %s, load error %v", it.runpfilePath, err)
+			t.Fatalf("Runpfile %s, load error %v", it.runpfilePath, err)
 		}
 		isActuallyValid, _ := IsRunpfileValid(rp)
 		if !isActuallyValid {
@@ -59,10 +59,9 @@ func TestIncludeOk(t *testing.T) {
 }
 
 // TestCircularDeepChain verifies that the error message for a deep circular include
-// (08 → 09 → 10 → 11 → 09) contains ALL nodes in the cycle, including intermediate ones.
-// Without the fix the message omits 10.yml ("09.yml included from both 11.yml and 08.yml").
+// (08 → 09 → 10 → 11 → 09) names every file of the cycle, intermediate ones included.
 func TestCircularDeepChain(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: true, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: true, Color: false})
 	_, err := LoadRunpfileFromPath("../../testdata/runpfiles/include/08.yml")
 	if err == nil {
 		t.Fatal("expected circular dependency error but got nil")
@@ -76,14 +75,14 @@ func TestCircularDeepChain(t *testing.T) {
 }
 
 func TestIncludeKo(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
 	for _, it := range koTestCases {
 		_, err := LoadRunpfileFromPath(it.runpfilePath)
 		if err == nil {
-			t.Fatalf("Runppfile %s: expected error but got nil", it.runpfilePath)
+			t.Fatalf("Runpfile %s: expected error but got nil", it.runpfilePath)
 		}
 		found := false
 		for _, e := range it.errors {

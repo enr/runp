@@ -10,8 +10,8 @@ import (
 const pbkdf2SaltSize = 16
 
 func TestEncrypt_EmbedsSalt(t *testing.T) {
-	// Ciphertext must be salt | nonce | data | GCM-tag.
-	// With MD5-only key derivation (no salt) the length is nonce+data+tag, which is shorter.
+	// Ciphertext must be salt | nonce | data | GCM-tag: the key is derived
+	// with a random salt, which has to travel with the ciphertext.
 	passphrase := "test-passphrase"
 	plaintext := []byte("hello")
 
@@ -29,11 +29,8 @@ func TestEncrypt_EmbedsSalt(t *testing.T) {
 	}
 }
 
-func TestRandomKey_UsesCryptoRand(t *testing.T) {
-	// With math/rand the key space is bounded by the PRNG state; crypto/rand
-	// gives full 48-bit entropy for a 12-char hex key.
-	// We can't inspect the source, but we can verify that 1000 consecutive
-	// calls never collide — math/rand would occasionally repeat under load.
+func TestRandomKey_ConsecutiveCalls_ProduceDistinctKeys(t *testing.T) {
+	// 1000 keys of 256 bits must never collide.
 	seen := make(map[string]struct{}, 1000)
 	for i := range 1000 {
 		k := RandomKey()
@@ -44,50 +41,17 @@ func TestRandomKey_UsesCryptoRand(t *testing.T) {
 	}
 }
 
-func TestRandomKey(t *testing.T) {
-	// Verifica che RandomKey restituisca sempre una stringa di 64 caratteri esadecimali
-	key1 := RandomKey()
-	if len(key1) != 64 {
-		t.Errorf("Expected key length 64, got %d", len(key1))
-	}
-
-	// Verifica che sia composta solo da caratteri esadecimali
+func TestRandomKey_Is64LowercaseHexChars(t *testing.T) {
 	hexPattern := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	if !hexPattern.MatchString(key1) {
-		t.Errorf("Expected key to be 64 hex characters, got '%s'", key1)
-	}
-
-	// Verifica che generi chiavi diverse (molto probabile, ma non garantito)
-	key2 := RandomKey()
-	if len(key2) != 64 {
-		t.Errorf("Expected key2 length 64, got %d", len(key2))
-	}
-	if !hexPattern.MatchString(key2) {
-		t.Errorf("Expected key2 to be 64 hex characters, got '%s'", key2)
-	}
-
-	// Genera diverse chiavi per assicurarsi che funzioni
-	keys := make(map[string]bool)
 	for i := 0; i < 10; i++ {
-		key := RandomKey()
-		keys[key] = true
-		if len(key) != 64 {
-			t.Errorf("Expected key length 64 at iteration %d, got %d", i, len(key))
+		if key := RandomKey(); !hexPattern.MatchString(key) {
+			t.Errorf("iteration %d: expected 64 lowercase hex characters, got %q", i, key)
 		}
-		if !hexPattern.MatchString(key) {
-			t.Errorf("Expected key to be 64 hex characters at iteration %d, got '%s'", i, key)
-		}
-	}
-
-	// Nota: potrebbe generare chiavi duplicate, ma è molto improbabile
-	// Verifichiamo almeno che generi qualcosa
-	if len(keys) == 0 {
-		t.Error("RandomKey should generate at least one key")
 	}
 }
 
 func TestEncryptionDecryption(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	passphrase := `secret`
 	message := `the secret message`
 
@@ -197,7 +161,7 @@ func TestDecryptBase64_InvalidBase64Variants(t *testing.T) {
 }
 
 func TestDecryptionError(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	passphrase := `secret`
 	message := `the secret message`
 

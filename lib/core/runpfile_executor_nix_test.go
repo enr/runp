@@ -4,14 +4,13 @@
 package core
 
 import (
-	"fmt"
 	"os"
 	"strings"
 	"testing"
 )
 
 func TestEnvSubstitution(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -19,7 +18,7 @@ func TestEnvSubstitution(t *testing.T) {
 	runpfilePath := "../../testdata/runpfiles/env.yml"
 	rp, err := LoadRunpfileFromPath(runpfilePath)
 	if err != nil {
-		t.Errorf("Runppfile %s, load error %v", runpfilePath, err)
+		t.Errorf("Runpfile %s, load error %v", runpfilePath, err)
 	}
 	sut := &RunpfileExecutor{
 		rf:            rp,
@@ -27,9 +26,6 @@ func TestEnvSubstitution(t *testing.T) {
 		newPipe:       os.Pipe,
 	}
 	sut.Start()
-	for _, line := range testLogger.outputLines() {
-		fmt.Println(" | " + line)
-	}
 	expectedStrings := []string{
 		"__FOO=A-random-Value__",
 	}
@@ -49,7 +45,7 @@ func TestEnvSubstitution(t *testing.T) {
 }
 
 func TestVarsSubstitution(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -57,7 +53,7 @@ func TestVarsSubstitution(t *testing.T) {
 	runpfilePath := "../../examples/Runpfile-vars.yml"
 	rp, err := LoadRunpfileFromPath(runpfilePath)
 	if err != nil {
-		t.Errorf("Runppfile %s, load error %v", runpfilePath, err)
+		t.Errorf("Runpfile %s, load error %v", runpfilePath, err)
 	}
 	sut := &RunpfileExecutor{
 		rf:            rp,
@@ -65,9 +61,6 @@ func TestVarsSubstitution(t *testing.T) {
 		newPipe:       os.Pipe,
 	}
 	sut.Start()
-	for _, line := range testLogger.outputLines() {
-		fmt.Println(" | " + line)
-	}
 	expectedStrings := []string{
 		"__FOO_DEFAULT_VALUE__",
 	}

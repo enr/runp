@@ -5,7 +5,7 @@ import (
 )
 
 func TestDryRunPreviews(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	rf := &Runpfile{
 		Vars: map[string]string{"greeting": "hello"},
@@ -35,7 +35,7 @@ func TestDryRunPreviews(t *testing.T) {
 	}
 	db := byName["db"]
 	if db.Name != "db" {
-		t.Errorf("Expected first preview to be 'db', got %q", db.Name)
+		t.Errorf("Expected a preview for 'db', got %+v", previews)
 	}
 	if db.Kind != "container" {
 		t.Errorf("Expected kind 'container', got %q", db.Kind)
@@ -46,7 +46,7 @@ func TestDryRunPreviews(t *testing.T) {
 
 	web := byName["web"]
 	if web.Name != "web" {
-		t.Errorf("Expected second preview to be 'web', got %q", web.Name)
+		t.Errorf("Expected a preview for 'web', got %+v", previews)
 	}
 	if web.Kind != "host" {
 		t.Errorf("Expected kind 'host', got %q", web.Kind)
@@ -61,7 +61,7 @@ func TestDryRunPreviews(t *testing.T) {
 }
 
 func TestDryRunPreviewsSkippedUnit(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	rf := &Runpfile{
 		Units: map[string]*RunpUnit{
@@ -91,7 +91,7 @@ func TestDryRunPreviewsSkippedUnit(t *testing.T) {
 }
 
 func TestDryRunPreviewsSSHTunnel(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	rf := &Runpfile{
 		Units: map[string]*RunpUnit{

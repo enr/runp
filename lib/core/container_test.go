@@ -7,24 +7,24 @@ import (
 
 // Mirrors ContainerProcess struct to help write assertions
 type expectedContainerProcess struct {
-	id                string
-	image             string
-	ports             []string
-	skipRm            bool
-	volumes           []string
-	volumesFrom       []string
-	mounts            []string
-	shmSize           string
-	workingDir        string
-	env               map[string]string
-	command           string
-	vars              map[string]string
-	commandLineTokens []string
-	awaitTimeout      string
-	awaitResource     string
+	id            string
+	image         string
+	ports         []string
+	skipRm        bool
+	volumes       []string
+	volumesFrom   []string
+	mounts        []string
+	shmSize       string
+	workingDir    string
+	env           map[string]string
+	command       string
+	vars          map[string]string
+	awaitTimeout  string
+	awaitResource string
 }
 
 func assertContainerProcess(actual *ContainerProcess, expected expectedContainerProcess, t *testing.T) {
+	t.Helper()
 	if actual.ID() != expected.id {
 		t.Errorf(`Container id, expected %s, got %s`, expected.id, actual.ID())
 	}
@@ -58,14 +58,13 @@ func assertContainerProcess(actual *ContainerProcess, expected expectedContainer
 		}
 	}
 
-	// if actual.buildCmdLine() not contains all expected.commandLineTokens...
 }
 
 // docker run --rm --name fowler --mount type=volume,dst=/library/PoEAA
 // --mount type=bind,src=/tmp,dst=/library/DSL alpine:3.12 echo "Fowler collection created."
 func TestParsing01(t *testing.T) {
 
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -98,7 +97,7 @@ command: |
 }
 
 func TestStartCommandReturnsErrorWhenContainerRunnerNotFound(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	cp := &ContainerProcess{
 		Image: "alpine:3.12",
@@ -116,7 +115,7 @@ func TestStartCommandReturnsErrorWhenContainerRunnerNotFound(t *testing.T) {
 
 // docker run --rm --name reader --volumes-from fowler --volumes-from knuth alpine:3.12 ls -l /library/
 func TestParsing02(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -151,7 +150,7 @@ await:
 // A container name with vars is expanded everywhere: the container is
 // started, looked up and stopped under the same name.
 func TestContainerNameWithVarsIsConsistent(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	p := &ContainerProcess{
 		Image:               "img",
 		Name:                "db-{{vars env}}",

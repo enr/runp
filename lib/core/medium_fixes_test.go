@@ -16,7 +16,7 @@ func TestVarNamesAllowUppercaseAndDigits(t *testing.T) {
 }
 
 func TestStartFailsOnUndefinedVariable(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	rf := &Runpfile{
 		Vars: map[string]string{"declared": "x"},
 		Units: map[string]*RunpUnit{
@@ -88,7 +88,7 @@ func TestContainerNameFilterIsExact(t *testing.T) {
 }
 
 func TestContainerBuildArgsProjectLabel(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	cp := &ContainerProcess{Image: "alpine", project: "abcd1234"}
 	cp.SetID("web")
 	args, err := cp.buildArgs()
@@ -125,7 +125,7 @@ func (s *recordingStop) Start() error {
 }
 
 func TestStopInReverseOrder(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	var mu sync.Mutex
 	var stopped []string
 	procs := map[string]RunpProcess{}
@@ -163,7 +163,7 @@ func TestValidateWarnsAwaitWithoutTimeout(t *testing.T) {
 }
 
 func TestIncludedVarsAreMerged(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	rf, err := LoadRunpfileFromPath("../../examples/Runpfile-include.yml")
 	if err != nil {
 		t.Fatalf("load: %v", err)

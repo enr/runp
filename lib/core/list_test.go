@@ -6,7 +6,7 @@ import (
 )
 
 func TestListEntriesSorted(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	rf := &Runpfile{
 		Units: map[string]*RunpUnit{
@@ -97,7 +97,7 @@ func TestPreconditionSummaryRunpVersion(t *testing.T) {
 }
 
 func TestListEntriesResolvesVars(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	rf := &Runpfile{
 		Vars: map[string]string{"flag": "true", "img": "nginx"},

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -377,26 +378,16 @@ func TestDoList(t *testing.T) {
 
 	t.Run("table output has header and unit name", func(t *testing.T) {
 		s.lines = []string{}
-		old := os.Stdout
-		r, w, _ := os.Pipe()
-		os.Stdout = w
-
-		err := doList(newCtx("../../testdata/runpfiles/env.yml", "table"))
-
-		w.Close()
-		os.Stdout = old
-		var buf strings.Builder
-		io.Copy(&buf, r)
-		stdout := buf.String()
+		var err error
+		stdout := captureStdout(t, func() {
+			err = doList(newCtx("../../testdata/runpfiles/env.yml", "table"))
+		})
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
 		if !strings.HasPrefix(stdout, "NAME") {
 			t.Errorf("Expected stdout to start with the table header, got %q", stdout)
-		}
-		if !strings.Contains(stdout, "NAME") {
-			t.Errorf("Expected stdout to contain 'NAME' header, got %q", stdout)
 		}
 		if !strings.Contains(stdout, "env-test-unit") {
 			t.Errorf("Expected stdout to contain unit name 'env-test-unit', got %q", stdout)
@@ -408,30 +399,20 @@ func TestDoList(t *testing.T) {
 
 	t.Run("json output is valid JSON array", func(t *testing.T) {
 		s.lines = []string{}
-		old := os.Stdout
-		r, w, _ := os.Pipe()
-		os.Stdout = w
-
-		err := doList(newCtx("../../testdata/runpfiles/env.yml", "json"))
-
-		w.Close()
-		os.Stdout = old
-		var buf strings.Builder
-		io.Copy(&buf, r)
-		stdout := buf.String()
+		var err error
+		stdout := captureStdout(t, func() {
+			err = doList(newCtx("../../testdata/runpfiles/env.yml", "json"))
+		})
 
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		// Must be a JSON array
-		if !strings.HasPrefix(strings.TrimSpace(stdout), "[") {
-			t.Errorf("Expected JSON array output, got %q", stdout)
+		var entries []core.UnitListEntry
+		if err := json.Unmarshal([]byte(stdout), &entries); err != nil {
+			t.Fatalf("Expected a JSON array of list entries, got %q: %v", stdout, err)
 		}
-		if !strings.Contains(stdout, `"name"`) {
-			t.Errorf("Expected JSON to contain 'name' key, got %q", stdout)
-		}
-		if !strings.Contains(stdout, "env-test-unit") {
-			t.Errorf("Expected JSON to contain unit name, got %q", stdout)
+		if len(entries) != 1 || entries[0].Name != "env-test-unit" || entries[0].Kind != "host" {
+			t.Errorf("Expected one host entry named env-test-unit, got %+v", entries)
 		}
 	})
 
@@ -480,8 +461,7 @@ func TestDoEncrypt(t *testing.T) {
 
 	t.Run("success with key-env", func(t *testing.T) {
 		s.lines = []string{}
-		os.Setenv("TEST_ENCRYPT_KEY", "testkey123")
-		defer os.Unsetenv("TEST_ENCRYPT_KEY")
+		t.Setenv("TEST_ENCRYPT_KEY", "testkey123")
 
 		app := cli.NewApp()
 		set := flag.NewFlagSet("test", 0)
@@ -669,11 +649,6 @@ func TestDoUpDryRun(t *testing.T) {
 	ui = s
 	core.ConfigureUI(s, core.LoggerConfig{})
 
-	// Redirect stdout so we can assert on the table output.
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
 	app := cli.NewApp()
 	app.Name = "runp"
 	app.Flags = []cli.Flag{
@@ -685,13 +660,10 @@ func TestDoUpDryRun(t *testing.T) {
 	app.Before = func(c *cli.Context) error { return nil }
 	app.Commands = commands
 
-	err := app.Run([]string{"runp", "--dry-run", "up", "--file", "../../testdata/runpfiles/env.yml"})
-
-	w.Close()
-	os.Stdout = old
-	var buf strings.Builder
-	io.Copy(&buf, r)
-	output := buf.String()
+	var err error
+	output := captureStdout(t, func() {
+		err = app.Run([]string{"runp", "--dry-run", "up", "--file", "../../testdata/runpfiles/env.yml"})
+	})
 
 	if err != nil {
 		t.Fatalf("Expected no error for dry-run up, got %v", err)
@@ -1025,6 +997,7 @@ func captureStdout(t *testing.T, fn func()) string {
 		t.Fatalf("captureStdout: os.Pipe: %v", err)
 	}
 	os.Stdout = w
+	defer func() { os.Stdout = old }()
 	// Read while fn writes: a pipe holds only a few KB (less on Windows), and
 	// a writer facing a full pipe nobody reads blocks forever.
 	done := make(chan string)
@@ -1035,7 +1008,6 @@ func captureStdout(t *testing.T, fn func()) string {
 	}()
 	fn()
 	w.Close()
-	os.Stdout = old
 	return <-done
 }
 

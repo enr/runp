@@ -55,7 +55,7 @@ func TestDialSSH_HandshakeTimeout(t *testing.T) {
 
 // Stop must not wait for a connection that is still dialling the jump server.
 func TestSSHTunnelCommandWrapper_StopDuringDial(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	c := &SSHTunnelCommandWrapper{
 		localAddress:  "127.0.0.1:0",
 		jumpAddress:   silentServer(t),

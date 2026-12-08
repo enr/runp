@@ -290,7 +290,7 @@ units:
 // --- Executor integration: ready.delay ---
 
 func TestStartUnit_ReadyDelay_AdvancesLayer(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	// infra has a 100ms ready delay and exits immediately.
 	// api depends on infra and should start after infra signals ready
@@ -344,7 +344,7 @@ units:
 // --- Executor integration: ready.output ---
 
 func TestStartUnit_ReadyOutput_AdvancesLayer(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	// server prints READY_SIGNAL and exits; client depends on server.
 	spec := `
@@ -396,7 +396,7 @@ units:
 // --- Executor integration: ready.cmd ---
 
 func TestStartUnit_ReadyCmd_AdvancesLayer(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	flagFile := t.TempDir() + "/ready.flag"
 

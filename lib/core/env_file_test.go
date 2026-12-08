@@ -134,7 +134,7 @@ func TestEnvFilesUnmarshal(t *testing.T) {
 }
 
 func TestLoadEnvFilesOrderAndOptional(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	dir := t.TempDir()
 	writeTestFile(t, dir, "a.env", "A=1\nB=1\n")
 	writeTestFile(t, dir, "sub/b.env", "B=2\n")
@@ -157,7 +157,7 @@ func TestLoadEnvFilesOrderAndOptional(t *testing.T) {
 }
 
 func TestHostEnvironmentWithEnvFile(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	dir := t.TempDir()
 	writeTestFile(t, dir, "a.env", "DB_PASSWORD=s3cr3t\nSHARED=from-file\nONLY_FILE=x\n")
 	writeTestFile(t, dir, "b.env", "SHARED=from-override\n")
@@ -192,7 +192,7 @@ func TestHostEnvironmentWithEnvFile(t *testing.T) {
 }
 
 func TestContainerBuildArgsWithEnvFile(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	dir := t.TempDir()
 	writeTestFile(t, dir, ".env.local", "DB_PASSWORD=s3cr3t\nPOSTGRES_USER=file-user\n")
 	cp := &ContainerProcess{
@@ -226,7 +226,7 @@ func TestContainerBuildArgsWithEnvFile(t *testing.T) {
 }
 
 func TestRunpfileLevelEnvFile(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	unsetAfter(t, "RUNP_TEST_EF_ROOT", "RUNP_TEST_EF_SHARED", "RUNP_TEST_EF_INC")
 	dir := t.TempDir()
 	writeTestFile(t, dir, "root.env", "RUNP_TEST_EF_ROOT=root\nRUNP_TEST_EF_SHARED=from-root\n")
@@ -261,7 +261,7 @@ units:
 }
 
 func TestRunpfileLevelEnvFileMissing(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	dir := t.TempDir()
 	rp := writeTestFile(t, dir, "Runpfile", `env_file: missing.env
 units:
@@ -283,7 +283,7 @@ units:
 }
 
 func TestValidateUnitEnvFiles(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	dir := t.TempDir()
 	writeTestFile(t, dir, "bad.env", "OK=s3cr3t\nnot a line\n")
 	rp := writeTestFile(t, dir, "Runpfile", `vars:

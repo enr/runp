@@ -7,7 +7,7 @@ import (
 )
 
 func TestSSHTunnelCommandWrapper(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -119,7 +119,7 @@ func TestSSHTunnelCommandWrapper(t *testing.T) {
 }
 
 func TestSSHTunnelCommandStopper(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})

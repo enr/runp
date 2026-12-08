@@ -17,14 +17,14 @@ import (
 // Concurrent clients of the same tunnel must each get their own stream:
 // data from one client must never be delivered to another.
 func TestSSHTunnelConcurrentConnectionsAreIsolated(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	sshKey, err := filepath.Abs("../../testdata/keys/runp")
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := Endpoint{Host: "127.0.0.1", Port: 3097}
-	jump := Endpoint{Host: "localhost", Port: 6667}
+	local := Endpoint{Host: "127.0.0.1", Port: freeTCPPort(t)}
+	jump := Endpoint{Host: "localhost", Port: freeTCPPort(t)}
 
 	jumpListener, _, _ := testListener(jump, t)
 	defer jumpListener.Close()
@@ -123,7 +123,7 @@ func TestSSHTunnelConcurrentConnectionsAreIsolated(t *testing.T) {
 // A connection refused by the target must not tear down the connections
 // already forwarded through the shared SSH client.
 func TestSSHTunnelTargetRefusalKeepsOtherConnections(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	sshKey, err := filepath.Abs("../../testdata/keys/runp")
 	if err != nil {
