@@ -5,7 +5,9 @@ package core
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -102,29 +104,26 @@ func TestExecCommandWrapper(t *testing.T) {
 		}
 	})
 
-	// Note: Stop() test is skipped when running with coverage as stopWithGracefulShutdown
-	// can hang due to coverage instrumentation interfering with process signal handling
-	t.Run("Stop", func(t *testing.T) {
-		if testing.CoverMode() != "" {
-			t.Skip("Skipping Stop() test when running with coverage due to potential hangs")
-		}
+	t.Run("Stop terminates the process with SIGTERM", func(t *testing.T) {
 		cmd := exec.Command("sleep", "10")
 		wrapper := &ExecCommandWrapper{cmd: cmd}
-
-		err := wrapper.Start()
-		if err != nil {
+		if err := wrapper.Start(); err != nil {
 			t.Fatalf("Failed to start command: %v", err)
 		}
-		defer func() {
-			if cmd.Process != nil {
-				cmd.Process.Kill()
-			}
-		}()
+		// Reap the process like the executor does: an unreaped process
+		// stays a zombie and looks alive until the stop timeout.
+		waitErr := make(chan error, 1)
+		go func() { waitErr <- wrapper.Wait() }()
 
-		// Stop should succeed and terminate the process
-		err = wrapper.Stop()
-		if err != nil {
+		start := time.Now()
+		if err := wrapper.Stop(); err != nil {
 			t.Errorf("Stop() should succeed, got error: %v", err)
+		}
+
+		assertTerminatedBySIGTERM(t, waitErr)
+		// Stop's timeout is 5s: a graceful stop returns well before it.
+		if elapsed := time.Since(start); elapsed > 3*time.Second {
+			t.Errorf("Stop() took %v: the process was not stopped by SIGTERM", elapsed)
 		}
 	})
 
@@ -225,87 +224,66 @@ func TestExecCommandStopper(t *testing.T) {
 		}
 	})
 
-	t.Run("Start", func(t *testing.T) {
-		if testing.CoverMode() != "" {
-			t.Skip("Skipping Start() test when running with coverage due to potential hangs")
-		}
-		cmd := exec.Command("sleep", "10")
-		err := cmd.Start()
-		if err != nil {
-			t.Fatalf("Failed to start command: %v", err)
-		}
-		defer func() {
-			if cmd.Process != nil {
-				cmd.Process.Kill()
-			}
-		}()
-
+	t.Run("Start stops the process with SIGTERM", func(t *testing.T) {
+		wrapper, waitErr := startReapedSleep(t)
+		// As built by HostProcess.StopCommand: the stopper goes through the
+		// wrapper, which knows when the executor has reaped the process.
 		stopper := &ExecCommandStopper{
 			id:      "test-id",
-			cmd:     cmd,
-			timeout: 1 * time.Second,
+			wrapper: wrapper,
+			timeout: 5 * time.Second,
 		}
 
-		// Start should call Stop internally
-		err = stopper.Start()
-		if err != nil {
+		start := time.Now()
+		if err := stopper.Start(); err != nil {
 			t.Errorf("Start() should succeed, got error: %v", err)
 		}
+
+		assertTerminatedBySIGTERM(t, waitErr)
+		if elapsed := time.Since(start); elapsed > 3*time.Second {
+			t.Errorf("Start() took %v: the process was not stopped by SIGTERM", elapsed)
+		}
 	})
 
-	t.Run("Run", func(t *testing.T) {
-		if testing.CoverMode() != "" {
-			t.Skip("Skipping Run() test when running with coverage due to potential hangs")
-		}
-		cmd := exec.Command("sleep", "10")
-		err := cmd.Start()
-		if err != nil {
-			t.Fatalf("Failed to start command: %v", err)
-		}
-		defer func() {
-			if cmd.Process != nil {
-				cmd.Process.Kill()
-			}
-		}()
-
+	t.Run("Run stops the process with SIGTERM", func(t *testing.T) {
+		wrapper, waitErr := startReapedSleep(t)
+		// As built by HostProcess.StopCommand: the stopper goes through the
+		// wrapper, which knows when the executor has reaped the process.
 		stopper := &ExecCommandStopper{
 			id:      "test-id",
-			cmd:     cmd,
-			timeout: 1 * time.Second,
+			wrapper: wrapper,
+			timeout: 5 * time.Second,
 		}
 
-		// Run should call Stop internally
-		err = stopper.Run()
-		if err != nil {
+		start := time.Now()
+		if err := stopper.Run(); err != nil {
 			t.Errorf("Run() should succeed, got error: %v", err)
 		}
+
+		assertTerminatedBySIGTERM(t, waitErr)
+		if elapsed := time.Since(start); elapsed > 3*time.Second {
+			t.Errorf("Run() took %v: the process was not stopped by SIGTERM", elapsed)
+		}
 	})
 
-	t.Run("Stop", func(t *testing.T) {
-		if testing.CoverMode() != "" {
-			t.Skip("Skipping Stop() test when running with coverage due to potential hangs")
-		}
-		cmd := exec.Command("sleep", "10")
-		err := cmd.Start()
-		if err != nil {
-			t.Fatalf("Failed to start command: %v", err)
-		}
-		defer func() {
-			if cmd.Process != nil {
-				cmd.Process.Kill()
-			}
-		}()
-
+	t.Run("Stop stops the process with SIGTERM", func(t *testing.T) {
+		wrapper, waitErr := startReapedSleep(t)
+		// As built by HostProcess.StopCommand: the stopper goes through the
+		// wrapper, which knows when the executor has reaped the process.
 		stopper := &ExecCommandStopper{
 			id:      "test-id",
-			cmd:     cmd,
-			timeout: 1 * time.Second,
+			wrapper: wrapper,
+			timeout: 5 * time.Second,
 		}
 
-		// Stop should succeed
-		err = stopper.Stop()
-		if err != nil {
+		start := time.Now()
+		if err := stopper.Stop(); err != nil {
 			t.Errorf("Stop() should succeed, got error: %v", err)
+		}
+
+		assertTerminatedBySIGTERM(t, waitErr)
+		if elapsed := time.Since(start); elapsed > 3*time.Second {
+			t.Errorf("Stop() took %v: the process was not stopped by SIGTERM", elapsed)
 		}
 	})
 
@@ -367,7 +345,8 @@ func TestExecCommandStopper(t *testing.T) {
 // killed at the end of the stop timeout, not left running.
 func TestStopProcessKillsGroupAfterLeaderExit(t *testing.T) {
 	useTestLogger(t, LoggerConfig{})
-	cmd := exec.Command("bash", "-c", `sh -c 'trap "" TERM; sleep 60' & wait`)
+	started := filepath.Join(t.TempDir(), "child-started")
+	cmd := exec.Command("bash", "-c", `sh -c 'trap "" TERM; touch `+started+`; sleep 60' & wait`)
 	configureProcessAttributes(cmd)
 	w := &ExecCommandWrapper{cmd: cmd}
 	if err := w.Start(); err != nil {
@@ -376,16 +355,62 @@ func TestStopProcessKillsGroupAfterLeaderExit(t *testing.T) {
 	pgid := cmd.Process.Pid
 	t.Cleanup(func() { syscall.Kill(-pgid, syscall.SIGKILL) })
 	go w.Wait()
-	time.Sleep(300 * time.Millisecond) // let the shell start its child
+	// The child ignoring SIGTERM must be running before the stop.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("child not started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 
-	if err := stopProcess(w.startedProcess(), w.hasExited, time.Second, "tree"); err != nil {
+	// The child ignores SIGTERM: stopProcess must SIGKILL the group once the
+	// (short) timeout expires.
+	if err := stopProcess(w.startedProcess(), w.hasExited, 200*time.Millisecond, "tree"); err != nil {
 		t.Logf("stopProcess: %v", err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline = time.Now().Add(2 * time.Second)
 	for syscall.Kill(-pgid, 0) == nil {
 		if time.Now().After(deadline) {
 			t.Fatal("a process of the group survived the stop")
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// startReapedSleep starts a long-running process and reaps it in the
+// background, as the executor does; the returned channel gets Wait's result.
+func startReapedSleep(t *testing.T) (*ExecCommandWrapper, <-chan error) {
+	t.Helper()
+	cmd := exec.Command("sleep", "10")
+	wrapper := &ExecCommandWrapper{cmd: cmd}
+	if err := wrapper.Start(); err != nil {
+		t.Fatalf("Failed to start command: %v", err)
+	}
+	waitErr := make(chan error, 1)
+	go func() { waitErr <- wrapper.Wait() }()
+	t.Cleanup(func() { cmd.Process.Kill() })
+	return wrapper, waitErr
+}
+
+// assertTerminatedBySIGTERM fails the test unless the process reaped on
+// waitErr was terminated by SIGTERM (not by SIGKILL after the timeout).
+func assertTerminatedBySIGTERM(t *testing.T, waitErr <-chan error) {
+	t.Helper()
+	select {
+	case err := <-waitErr:
+		exitErr, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("expected the process to be terminated by a signal, got %v", err)
+		}
+		ws, ok := exitErr.Sys().(syscall.WaitStatus)
+		if !ok || !ws.Signaled() || ws.Signal() != syscall.SIGTERM {
+			t.Errorf("expected termination by SIGTERM, got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("process still running after Stop")
 	}
 }

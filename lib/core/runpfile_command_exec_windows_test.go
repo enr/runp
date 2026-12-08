@@ -144,12 +144,7 @@ func TestExecCommandWrapper(t *testing.T) {
 		}
 	})
 
-	// Note: Stop() test is skipped when running with coverage as stopWithGracefulShutdown
-	// can hang due to coverage instrumentation interfering with process signal handling
 	t.Run("Stop", func(t *testing.T) {
-		if testing.CoverMode() != "" {
-			t.Skip("Skipping Stop() test when running with coverage due to potential hangs")
-		}
 		// Use ping instead of timeout - timeout is a special Windows command
 		// that can have permission issues when trying to terminate it
 		cmd := exec.Command("ping", "-n", "10", "127.0.0.1")
@@ -167,7 +162,7 @@ func TestExecCommandWrapper(t *testing.T) {
 
 		// Stop should succeed and terminate the process
 		// On Windows, access denied errors are acceptable as the process may still be terminated
-		err = wrapper.Stop()
+		err = callWithin(t, 20*time.Second, wrapper.Stop)
 		if !isAcceptableWindowsTerminationError(err) {
 			t.Errorf("Stop() should succeed or fail with access denied, got error: %v", err)
 		}
@@ -271,9 +266,6 @@ func TestExecCommandStopper(t *testing.T) {
 	})
 
 	t.Run("Start", func(t *testing.T) {
-		if testing.CoverMode() != "" {
-			t.Skip("Skipping Start() test when running with coverage due to potential hangs")
-		}
 		// Use ping instead of timeout - timeout is a special Windows command
 		// that can have permission issues when trying to terminate it
 		cmd := exec.Command("ping", "-n", "10", "127.0.0.1")
@@ -295,16 +287,13 @@ func TestExecCommandStopper(t *testing.T) {
 
 		// Start should call Stop internally
 		// On Windows, access denied errors are acceptable during process termination
-		err = stopper.Start()
+		err = callWithin(t, 20*time.Second, stopper.Start)
 		if !isAcceptableWindowsTerminationError(err) {
 			t.Errorf("Start() should succeed or fail with access denied, got error: %v", err)
 		}
 	})
 
 	t.Run("Run", func(t *testing.T) {
-		if testing.CoverMode() != "" {
-			t.Skip("Skipping Run() test when running with coverage due to potential hangs")
-		}
 		// Use ping instead of timeout - timeout is a special Windows command
 		// that can have permission issues when trying to terminate it
 		cmd := exec.Command("ping", "-n", "10", "127.0.0.1")
@@ -326,16 +315,13 @@ func TestExecCommandStopper(t *testing.T) {
 
 		// Run should call Stop internally
 		// On Windows, access denied errors are acceptable during process termination
-		err = stopper.Run()
+		err = callWithin(t, 20*time.Second, stopper.Run)
 		if !isAcceptableWindowsTerminationError(err) {
 			t.Errorf("Run() should succeed or fail with access denied, got error: %v", err)
 		}
 	})
 
 	t.Run("Stop", func(t *testing.T) {
-		if testing.CoverMode() != "" {
-			t.Skip("Skipping Stop() test when running with coverage due to potential hangs")
-		}
 		// Use ping instead of timeout - timeout is a special Windows command
 		// that can have permission issues when trying to terminate it
 		cmd := exec.Command("ping", "-n", "10", "127.0.0.1")
@@ -357,7 +343,7 @@ func TestExecCommandStopper(t *testing.T) {
 
 		// Stop should succeed
 		// On Windows, access denied errors are acceptable during process termination
-		err = stopper.Stop()
+		err = callWithin(t, 20*time.Second, stopper.Stop)
 		if !isAcceptableWindowsTerminationError(err) {
 			t.Errorf("Stop() should succeed or fail with access denied, got error: %v", err)
 		}
@@ -415,4 +401,19 @@ func TestExecCommandStopper(t *testing.T) {
 			t.Errorf("Expected String() to contain 'echo', got '%s'", str)
 		}
 	})
+}
+
+// callWithin runs fn and fails the test if it does not return within
+// timeout: a stop that hangs must fail the test, not block the test binary.
+func callWithin(t *testing.T, timeout time.Duration, fn func() error) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(timeout):
+		t.Fatalf("call did not return within %v", timeout)
+		return nil
+	}
 }

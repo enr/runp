@@ -62,17 +62,22 @@ units:
 // A unit must start as soon as its own dependencies are ready, without
 // waiting for unrelated units in the same "layer" to exit.
 func TestStart_DependentsDoNotWaitForUnrelatedUnits(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "dependent-ran")
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "dependent-ran")
+	// svc and unrelated keep running until the test creates the release
+	// file: no fixed duration to tune against the machine speed.
+	release := filepath.Join(dir, "release")
+	waitRelease := "while [ ! -f " + release + " ]; do sleep 0.02; done"
 	sut := newLifetimeExecutor(t, `
 units:
   svc:
     ready:
       delay: 100ms
     host:
-      command: "sleep 3"
+      command: "`+waitRelease+`"
   unrelated:
     host:
-      command: "sleep 3"
+      command: "`+waitRelease+`"
   dependent:
     depends_on: [svc]
     host:
@@ -81,7 +86,7 @@ units:
 	done := make(chan error, 1)
 	go func() { done <- sut.Start() }()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if _, err := os.Stat(marker); err == nil {
 			break
@@ -90,6 +95,9 @@ units:
 			t.Fatal("dependent did not start while an unrelated unit was still running")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	select {
 	case err := <-done:

@@ -3,12 +3,16 @@ package core
 import (
 	"os"
 	"testing"
+	"time"
 )
 
 // TestMain installs a default logger: tests that do not call useTestLogger
 // must not depend on the logger left behind by the tests run before them.
+// It also makes ready.cmd poll every 10ms instead of every second, so that
+// tests waiting on it do not spend seconds between attempts.
 func TestMain(m *testing.M) {
 	ConfigureUI(&stubLogger{}, LoggerConfig{})
+	readyCmdPollInterval = 10 * time.Millisecond
 	os.Exit(m.Run())
 }
 

@@ -3,7 +3,6 @@ module github.com/enr/runp
 go 1.25.0
 
 require (
-	dev.justinjudd.org/justin/easyssh v0.0.0-20160730123631-a842df2410b5
 	github.com/bww/impatient v0.0.0-20190416152716-e20197d6286d
 	github.com/daviddengcn/go-colortext v1.0.0
 	github.com/enr/go-files v0.3.0
@@ -17,10 +16,8 @@ require (
 
 require (
 	github.com/cpuguy83/go-md2man/v2 v2.0.7 // indirect
-	github.com/creack/pty v1.1.7 // indirect
 	github.com/enr/runcmd v0.6.1 // indirect
 	github.com/extemporalgenome/slug v0.0.0-20150414033109-0320c85e32e0 // indirect
-	github.com/kr/pty v1.1.8 // indirect
 	github.com/russross/blackfriday/v2 v2.1.0 // indirect
 	github.com/subosito/gotenv v1.2.0 // indirect
 	github.com/xrash/smetrics v0.0.0-20250705151800-55b8f293f342 // indirect
