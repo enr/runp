@@ -16,7 +16,7 @@ func createHostProcessFromSpec(spec string) (*HostProcess, error) {
 
 // Helper function to configure the UI for tests.
 func setupTestUI(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -24,6 +24,7 @@ func setupTestUI(t *testing.T) {
 
 // Helper function to compare two string maps.
 func assertMapEquals(actual, expected map[string]string, fieldName string, t *testing.T) {
+	t.Helper()
 	if len(actual) != len(expected) {
 		t.Errorf(`%s length, expected %d, got %d`, fieldName, len(expected), len(actual))
 		return
@@ -38,12 +39,14 @@ func assertMapEquals(actual, expected map[string]string, fieldName string, t *te
 // Helper functions to verify individual HostProcess fields.
 
 func assertHostProcessID(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	if expected.id != "" && actual.ID() != expected.id {
 		t.Errorf(`Process id, expected %s, got %s`, expected.id, actual.ID())
 	}
 }
 
 func assertHostProcessCommandLine(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	if expected.commandLine != "" {
 		actualCommandLine := strings.TrimSpace(actual.CommandLine)
 		if actualCommandLine != expected.commandLine {
@@ -53,6 +56,7 @@ func assertHostProcessCommandLine(actual *HostProcess, expected expectedHostProc
 }
 
 func assertHostProcessExecutable(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	if expected.executable != "" {
 		if actual.Executable != expected.executable {
 			t.Errorf(`Executable, expected %s, got %s`, expected.executable, actual.Executable)
@@ -61,12 +65,14 @@ func assertHostProcessExecutable(actual *HostProcess, expected expectedHostProce
 }
 
 func assertHostProcessArgs(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	if expected.args != nil {
 		assertSliceEquals(actual.Args, expected.args, "Args", t)
 	}
 }
 
 func assertHostProcessShell(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	if expected.shell.Path != "" {
 		if actual.Shell.Path != expected.shell.Path {
 			t.Errorf(`Shell path, expected %s, got %s`, expected.shell.Path, actual.Shell.Path)
@@ -78,6 +84,7 @@ func assertHostProcessShell(actual *HostProcess, expected expectedHostProcess, t
 }
 
 func assertHostProcessWorkingDir(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	if expected.workingDir != "" {
 		if actual.WorkingDir != expected.workingDir {
 			t.Errorf(`Working dir, expected %s, got %s`, expected.workingDir, actual.WorkingDir)
@@ -86,12 +93,14 @@ func assertHostProcessWorkingDir(actual *HostProcess, expected expectedHostProce
 }
 
 func assertHostProcessEnv(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	if expected.env != nil {
 		assertMapEquals(actual.Env, expected.env, "Env", t)
 	}
 }
 
 func assertHostProcessAwait(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	if expected.awaitTimeout != "" {
 		if actual.Await.Timeout != expected.awaitTimeout {
 			t.Errorf(`Await timeout, expected %s, got %s`, expected.awaitTimeout, actual.Await.Timeout)
@@ -119,6 +128,7 @@ type expectedHostProcess struct {
 
 // Helper function to compare a HostProcess with expected values.
 func assertHostProcess(actual *HostProcess, expected expectedHostProcess, t *testing.T) {
+	t.Helper()
 	assertHostProcessID(actual, expected, t)
 	assertHostProcessCommandLine(actual, expected, t)
 	assertHostProcessExecutable(actual, expected, t)
@@ -392,13 +402,10 @@ func TestHostProcessResolveEnvironmentUndefinedVar(t *testing.T) {
 		}
 	}
 
-	// An undefined variable should either remain as a template or be empty,
-	// depending on the cliPreprocessor implementation.
-	if val, exists := envMap["TEST_VAR"]; exists {
-		// Check that it's not empty (the preprocessor might handle it differently).
-		if val == "" {
-			t.Log("Note: undefined variable resulted in empty value")
-		}
+	// An undefined variable is replaced by the preprocessor's sentinel,
+	// so that the problem is visible instead of silently becoming empty.
+	if got := envMap["TEST_VAR"]; !strings.Contains(got, "undefined:undefined_key") {
+		t.Errorf("Expected TEST_VAR to carry the undefined sentinel, got %q", got)
 	}
 }
 
@@ -521,22 +528,18 @@ func TestHostProcessPreconditions(t *testing.T) {
 	p := &HostProcess{}
 	p.SetID("test-process")
 
-	// Initially, there are no preconditions.
-	result := p.VerifyPreconditions()
-	// The initial vote can be Unknown or Proceed (depending on the implementation).
-	if result.Vote != Unknown && result.Vote != Proceed {
-		t.Errorf("Expected initial precondition vote to be Unknown or Proceed, got %v", result.Vote)
-	}
+	t.Run("no preconditions proceeds", func(t *testing.T) {
+		if result := p.VerifyPreconditions(); result.Vote != Proceed {
+			t.Errorf("Expected Proceed without preconditions, got %v (%v)", result.Vote, result.Reasons)
+		}
+	})
 
-	// Set empty preconditions.
-	preconditions := Preconditions{}
-	p.SetPreconditions(preconditions)
-
-	result = p.VerifyPreconditions()
-	// Empty preconditions should pass or be Unknown.
-	if result.Vote == Stop {
-		t.Errorf("Expected precondition vote to not be Stop for empty preconditions, got %v", result.Vote)
-	}
+	t.Run("preconditions set are verified", func(t *testing.T) {
+		p.SetPreconditions(Preconditions{Os: OsPrecondition{Inclusions: []string{"no-such-os"}}})
+		if result := p.VerifyPreconditions(); result.Vote != Stop {
+			t.Errorf("Expected Stop from the OS precondition just set, got %v (%v)", result.Vote, result.Reasons)
+		}
+	})
 }
 
 // Tests StartCommand when both executable and command line are empty.
@@ -611,7 +614,7 @@ func TestHostProcessResolveShellEmptyArgs(t *testing.T) {
 }
 
 func TestHostProcess_String(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -631,7 +634,7 @@ func TestHostProcess_String(t *testing.T) {
 }
 
 func TestHostProcess_ShouldWait(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -656,7 +659,7 @@ func TestHostProcess_ShouldWait(t *testing.T) {
 }
 
 func TestHostProcess_AwaitResource(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -671,7 +674,7 @@ func TestHostProcess_AwaitResource(t *testing.T) {
 }
 
 func TestHostProcess_AwaitTimeout(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})

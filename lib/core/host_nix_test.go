@@ -11,7 +11,7 @@ import (
 )
 
 func TestHostProcessEnvWithVarsNix(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})

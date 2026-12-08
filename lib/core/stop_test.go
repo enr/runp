@@ -25,7 +25,7 @@ func TestParseStopTimeout(t *testing.T) {
 }
 
 func TestStopUnitSSHTunnelReturnsNotSupported(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	unit := &RunpUnit{
 		Name:      "my-tunnel",
@@ -41,7 +41,7 @@ func TestStopUnitSSHTunnelReturnsNotSupported(t *testing.T) {
 }
 
 func TestStopUnitNoPIDFileReturnsError(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	dir := t.TempDir()
 	unit := &RunpUnit{
@@ -58,7 +58,7 @@ func TestStopUnitNoPIDFileReturnsError(t *testing.T) {
 }
 
 func TestStopUnitUnknownTypeReturnsError(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	unit := &RunpUnit{Name: "ghost"}
 	err := StopUnit(unit, "", nil)

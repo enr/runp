@@ -25,6 +25,20 @@ func waitForLines(t *testing.T, path string, n int, timeout time.Duration) {
 	t.Fatalf("%s: fewer than %d lines after %s", path, n, timeout)
 }
 
+// untilReleased returns a shell command that keeps running until the file
+// release exists: units stay up exactly as long as the test needs them,
+// without a sleep sized for the machine speed.
+func untilReleased(release string) string {
+	return "while [ ! -f " + release + " ]; do sleep 0.02; done"
+}
+
+func releaseUnits(t *testing.T, release string) {
+	t.Helper()
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func countLines(t *testing.T, path string) int {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -41,22 +55,26 @@ func TestReloadUnit_RestartsOnlyThatUnit(t *testing.T) {
 	dir := t.TempDir()
 	starts := filepath.Join(dir, "starts")
 	other := filepath.Join(dir, "other")
+	release := filepath.Join(dir, "release")
 	sut := newLifetimeExecutor(t, `
 units:
   svc:
     host:
-      command: "echo x >> `+starts+` && sleep 1"
+      command: "echo x >> `+starts+` && `+untilReleased(release)+`"
   other:
     host:
-      command: "echo x >> `+other+` && sleep 2"
+      command: "echo x >> `+other+` && `+untilReleased(release)+`"
 `)
 	done := make(chan error, 1)
 	go func() { done <- sut.Start() }()
 	waitForLines(t, starts, 1, 5*time.Second)
+	waitForLines(t, other, 1, 5*time.Second)
 
 	if err := sut.ReloadUnit("svc"); err != nil {
 		t.Fatalf("ReloadUnit: %v", err)
 	}
+	waitForLines(t, starts, 2, 5*time.Second)
+	releaseUnits(t, release)
 	select {
 	case err := <-done:
 		if err != nil {
@@ -160,11 +178,12 @@ func TestRequestReload_ThroughControlChannel(t *testing.T) {
 	notShuttingDown(t)
 	dir := t.TempDir()
 	starts := filepath.Join(dir, "starts")
+	release := filepath.Join(dir, "release")
 	sut := newLifetimeExecutor(t, `
 units:
   svc:
     host:
-      command: "echo x >> `+starts+` && sleep 2"
+      command: "echo x >> `+starts+` && `+untilReleased(release)+`"
 `)
 	sut.PIDDir = filepath.Join(dir, "pids")
 	done := make(chan error, 1)
@@ -177,6 +196,8 @@ units:
 	if err := RequestReload(sut.PIDDir, "nope", 10*time.Second); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("expected a not found error, got %v", err)
 	}
+	waitForLines(t, starts, 2, 5*time.Second)
+	releaseUnits(t, release)
 	if err := <-done; err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}

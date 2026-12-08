@@ -10,21 +10,19 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"golang.org/x/crypto/ssh"
 )
 
 // Concurrent clients of the same tunnel must each get their own stream:
 // data from one client must never be delivered to another.
 func TestSSHTunnelConcurrentConnectionsAreIsolated(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	sshKey, err := filepath.Abs("../../testdata/keys/runp")
 	if err != nil {
 		t.Fatal(err)
 	}
-	local := Endpoint{Host: "127.0.0.1", Port: 3097}
-	jump := Endpoint{Host: "localhost", Port: 6667}
+	local := Endpoint{Host: "127.0.0.1", Port: freeTCPPort(t)}
+	jump := Endpoint{Host: "localhost", Port: freeTCPPort(t)}
 
 	jumpListener, _, _ := testListener(jump, t)
 	defer jumpListener.Close()
@@ -123,7 +121,7 @@ func TestSSHTunnelConcurrentConnectionsAreIsolated(t *testing.T) {
 // A connection refused by the target must not tear down the connections
 // already forwarded through the shared SSH client.
 func TestSSHTunnelTargetRefusalKeepsOtherConnections(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	sshKey, err := filepath.Abs("../../testdata/keys/runp")
 	if err != nil {
@@ -137,7 +135,7 @@ func TestSSHTunnelTargetRefusalKeepsOtherConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	startOpenSSHLikeServer(jumpListener, sshConfig)
+	startSSHServer(jumpListener, sshConfig, t)
 
 	echo, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -213,60 +211,4 @@ func TestSSHTunnelTargetRefusalKeepsOtherConnections(t *testing.T) {
 	if err := roundTrip("second"); err != nil {
 		t.Errorf("connection A broken by the refusal of another connection: %v", err)
 	}
-}
-
-// startOpenSSHLikeServer serves direct-tcpip channels like OpenSSH: the
-// target is dialled before the channel is accepted, and a failed dial rejects
-// the channel ("connect failed"). The easyssh test server instead accepts the
-// channel first and closes it when the dial fails.
-func startOpenSSHLikeServer(listener net.Listener, config *ssh.ServerConfig) {
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				_, chans, reqs, err := ssh.NewServerConn(conn, config)
-				if err != nil {
-					conn.Close()
-					return
-				}
-				go ssh.DiscardRequests(reqs)
-				for newChannel := range chans {
-					if newChannel.ChannelType() != "direct-tcpip" {
-						newChannel.Reject(ssh.UnknownChannelType, "unsupported")
-						continue
-					}
-					var req struct {
-						Host       string
-						Port       uint32
-						OriginHost string
-						OriginPort uint32
-					}
-					if err := ssh.Unmarshal(newChannel.ExtraData(), &req); err != nil {
-						newChannel.Reject(ssh.Prohibited, "bad request")
-						continue
-					}
-					target, err := net.Dial("tcp", net.JoinHostPort(req.Host, fmt.Sprint(req.Port)))
-					if err != nil {
-						newChannel.Reject(ssh.ConnectionFailed, "connect failed: "+err.Error())
-						continue
-					}
-					ch, chReqs, err := newChannel.Accept()
-					if err != nil {
-						target.Close()
-						continue
-					}
-					go ssh.DiscardRequests(chReqs)
-					go func() {
-						defer ch.Close()
-						defer target.Close()
-						go io.Copy(target, ch)
-						io.Copy(ch, target)
-					}()
-				}
-			}()
-		}
-	}()
 }

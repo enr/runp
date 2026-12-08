@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -37,7 +38,7 @@ var executions = []testCase{
 }
 
 func TestResolveRunpfile(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, `TEST`, true, false)
+	useTestLogger(t, LoggerConfig{Debug: true})
 	p := `../../examples/Runpfile-await-db.yml`
 	rpp, err := ResolveRunpfilePath(p)
 	if err != nil {
@@ -49,35 +50,30 @@ func TestResolveRunpfile(t *testing.T) {
 }
 
 func TestRunpfileLoad(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, `TEST`, true, false)
-	i := ""
 	for _, d := range executions {
-		i = i + "."
-		if d.success && len(d.loadErrors) > 0 {
-			t.Errorf("Runppfile %s misconfiguration: expected success TRUE but load errors' number is not 0 \n", d.path)
-		}
-		if d.success && len(d.validationErrors) > 0 {
-			t.Errorf("Runppfile %s misconfiguration: expected success TRUE but validation errors' number is not 0 \n", d.path)
-		}
+		t.Run(filepath.Base(d.path), func(t *testing.T) {
+			useTestLogger(t, LoggerConfig{Debug: true})
+			if d.success && (len(d.loadErrors) > 0 || len(d.validationErrors) > 0) {
+				t.Fatalf("test case misconfigured: success expected but errors listed")
+			}
 
-		rp, err := LoadRunpfileFromPath(d.path)
-		if err != nil {
-			actualLoadErrors := []error{err}
-			compareErrors(d.path, actualLoadErrors, d.loadErrors, t)
-			break
-		}
-		if len(d.loadErrors) > 0 {
-			t.Errorf("Runppfile %s, expected load error %v not thrown\n", d.path, d.loadErrors)
-		}
+			rp, err := LoadRunpfileFromPath(d.path)
+			if err != nil {
+				compareErrors(d.path, []error{err}, d.loadErrors, t)
+				return
+			}
+			if len(d.loadErrors) > 0 {
+				t.Fatalf("Runpfile %s: expected load errors %q, got none", d.path, d.loadErrors)
+			}
 
-		isActuallyValid, errs := IsRunpfileValid(rp)
-		if isActuallyValid != d.success {
-			t.Errorf("Runppfile %s, expected valid %t but got %t\n", d.path, d.success, isActuallyValid)
-		}
-		if isActuallyValid {
-			continue
-		}
-		compareErrors(d.path, errs, d.validationErrors, t)
+			isActuallyValid, errs := IsRunpfileValid(rp)
+			if isActuallyValid != d.success {
+				t.Errorf("Runpfile %s: expected valid %t, got %t (errors: %v)", d.path, d.success, isActuallyValid, errs)
+			}
+			if !isActuallyValid {
+				compareErrors(d.path, errs, d.validationErrors, t)
+			}
+		})
 	}
 }
 
@@ -93,22 +89,27 @@ error 2
 	}
 }
 
+// compareErrors fails the test unless actualErrors holds exactly the
+// expected messages, in any order.
 func compareErrors(rp string, actualErrors []error, expectedErrorMessages []string, t *testing.T) {
-	if len(actualErrors) != len(expectedErrorMessages) {
-		t.Errorf("Runppfile %s, expected errors size %d but got %d\n", rp, len(expectedErrorMessages), len(actualErrors))
+	t.Helper()
+	actual := make([]string, 0, len(actualErrors))
+	for _, a := range actualErrors {
+		actual = append(actual, a.Error())
+	}
+	if len(actual) != len(expectedErrorMessages) {
+		t.Errorf("Runpfile %s: expected errors %q, got %q", rp, expectedErrorMessages, actual)
+		return
 	}
 	for _, e := range expectedErrorMessages {
-		for _, a := range actualErrors {
-			if e == a.Error() {
-				break
-			}
-			t.Errorf("Runppfile %s, expected error '%s' not found in actual errors %v\n", rp, e, actualErrors)
+		if !slices.Contains(actual, e) {
+			t.Errorf("Runpfile %s: expected error %q not found in %q", rp, e, actual)
 		}
 	}
 }
 
 func TestCmd(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -134,8 +135,11 @@ func TestCmd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Expected no error, got %v", err)
 		}
-		if command == nil {
-			t.Fatal("Expected non-nil command")
+		// The command line is run by the default shell as a single argument.
+		shell := defaultShell()
+		want := append(append([]string{shell.Path}, shell.Args...), "ls -la /tmp")
+		if !slices.Equal(command.Args, want) {
+			t.Errorf("Args = %q, want %q", command.Args, want)
 		}
 	})
 }

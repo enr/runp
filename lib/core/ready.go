@@ -10,6 +10,10 @@ import (
 
 const defaultReadyTimeout = 30 * time.Second
 
+// readyCmdPollInterval is how often ready.cmd is run until it succeeds.
+// It is a variable so that tests can poll faster.
+var readyCmdPollInterval = time.Second
+
 // ReadyCondition describes when a unit is considered ready for its dependents
 // to start. At most one of Output, Cmd, or Delay should be set; if multiple
 // are set, Output takes priority, then Cmd, then Delay.
@@ -126,11 +130,11 @@ func readyOnExit(exitErr error) error {
 	return fmt.Errorf("process exited before being ready: %w", exitErr)
 }
 
-// awaitReadyFromCmd polls cmdLine every second until it exits with code 0,
+// awaitReadyFromCmd polls cmdLine every readyCmdPollInterval until it exits with code 0,
 // the process exits or ctx is cancelled.
 func awaitReadyFromCmd(ctx context.Context, cmdLine string, exited <-chan error) error {
 	shell := defaultShell()
-	ticker := time.NewTicker(time.Second)
+	ticker := time.NewTicker(readyCmdPollInterval)
 	defer ticker.Stop()
 	for {
 		select {

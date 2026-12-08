@@ -19,7 +19,7 @@ func writeRemoteCopy(t *testing.T, content string) string {
 // current directory, not the temporary directory, and its identity (PID
 // files, container label) comes from its URL.
 func TestLoadRemoteRunpfileIdentity(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	spec := "units:\n  a:\n    host:\n      command: \"true\"\n      workdir: sub\n"
 	wd, _ := os.Getwd()
 
@@ -53,7 +53,7 @@ func TestLoadRemoteRunpfileIdentity(t *testing.T) {
 }
 
 func TestLoadRemoteRunpfileRejectsInclude(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	spec := "include: [other.yml]\nunits:\n  a:\n    host:\n      command: \"true\"\n"
 	if _, err := LoadRemoteRunpfile(writeRemoteCopy(t, spec), "https://example.com/x.yml"); err == nil {
 		t.Error("expected an error for include in a remote Runpfile")

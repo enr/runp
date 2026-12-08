@@ -8,7 +8,7 @@ import (
 
 // A YAML document that is null ("null", "~") or empty must not panic.
 func TestLoadRunpfileNullDocument(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	for _, content := range []string{"null\n", "~\n", ""} {
 		p := filepath.Join(t.TempDir(), "Runpfile")
 		if err := os.WriteFile(p, []byte(content), 0600); err != nil {
@@ -28,7 +28,7 @@ func TestLoadRunpfileNullDocument(t *testing.T) {
 }
 
 func TestSettingsNullDocument(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{})
+	useTestLogger(t, LoggerConfig{})
 	for _, content := range []string{"null\n", "~\n", ""} {
 		es := settingsFromBytes([]byte(content), &EnvironmentSettings{ContainerRunnerExe: "docker"})
 		if es == nil || es.ContainerRunnerExe != "docker" {

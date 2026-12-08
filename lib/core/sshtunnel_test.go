@@ -5,7 +5,7 @@ package core
 import (
 	"bufio"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -25,7 +25,7 @@ func knownHostsFileForTest(t *testing.T, hostPattern, pubKeyPath string) string 
 
 func TestSSHTunnelHappyPath(t *testing.T) {
 
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -43,16 +43,18 @@ func TestSSHTunnelHappyPath(t *testing.T) {
 		t.Fatalf(`SSH key not found: %s`, sshKey)
 	}
 
+	// Free ports chosen at run time: fixed ports collide with other
+	// processes on shared CI machines.
 	local := Endpoint{
-		Port: 3099,
+		Port: freeTCPPort(t),
 	}
 	jump := Endpoint{
 		Host: "localhost",
-		Port: 6666,
+		Port: freeTCPPort(t),
 	}
 	target := Endpoint{
 		Host: "localhost",
-		Port: 8089,
+		Port: freeTCPPort(t),
 	}
 
 	jumpListener, _, _ := testListener(jump, t)
@@ -87,7 +89,7 @@ func TestSSHTunnelHappyPath(t *testing.T) {
 
 	cmd, err := tunnel.StartCommand()
 	if err != nil {
-		t.Errorf("Unexpected error %v", err)
+		t.Fatalf("Unexpected error %v", err)
 	}
 
 	r, w, _ := os.Pipe()
@@ -107,14 +109,21 @@ func TestSSHTunnelHappyPath(t *testing.T) {
 
 	err = cmd.Start()
 	if err != nil {
-		t.Errorf("Unexpected error %v", err)
+		t.Fatalf("Unexpected error %v", err)
 	}
-	defer cmd.Stop()
-
-	go func() {
-		err = cmd.Wait()
-		if err != nil {
-			t.Errorf("Unexpected error %v", err)
+	// Wait's result is checked by the test goroutine: calling t.Errorf from
+	// a goroutine that outlives the test panics.
+	waitErr := make(chan error, 1)
+	go func() { waitErr <- cmd.Wait() }()
+	defer func() {
+		cmd.Stop()
+		select {
+		case err := <-waitErr:
+			if err != nil {
+				t.Errorf("Unexpected error from Wait: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("tunnel did not stop")
 		}
 	}()
 
@@ -139,21 +148,14 @@ func TestSSHTunnelHappyPath(t *testing.T) {
 	testURL := fmt.Sprintf(`http://%s`, local.String())
 	resp, err := testClient.Get(testURL)
 	if err != nil {
-		t.Errorf("Error calling local %s: %v", testURL, err)
+		t.Fatalf("Error calling local %s: %v", testURL, err)
 	}
-	defer func() {
-		if resp == nil || resp.Body == nil {
-			t.Errorf("No response from local %s: %v", testURL, err)
-			return
-		}
-		resp.Body.Close()
-	}()
-	if resp != nil && resp.Body != nil {
-		body, _ := ioutil.ReadAll(resp.Body)
-		b := strings.TrimSpace(string(body))
-		t.Log(b)
-		if b != stubResponse {
-			t.Errorf("Response from local, expected: <%s> got <%s>", stubResponse, b)
-		}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("Error reading response from %s: %v", testURL, err)
+	}
+	if b := strings.TrimSpace(string(body)); b != stubResponse {
+		t.Errorf("Response from local, expected: <%s> got <%s>", stubResponse, b)
 	}
 }

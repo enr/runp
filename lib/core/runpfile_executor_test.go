@@ -6,13 +6,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// mockRunpCommand è un mock di RunpCommand per i test
+// mockRunpCommand is a RunpCommand returning the configured errors.
 type mockRunpCommand struct {
 	pid      int
 	startErr error
@@ -74,7 +75,7 @@ func (m *mockRunpCommand) Wait() error {
 	return nil
 }
 
-// mockRunpProcess è un mock di RunpProcess per i test
+// mockRunpProcess is a RunpProcess returning the configured values.
 type mockRunpProcess struct {
 	id            string
 	dir           string
@@ -153,7 +154,7 @@ func (m *mockRunpProcess) OnStarted(_ int) {}
 func (m *mockRunpProcess) PostStop()       {}
 
 func TestRunpfileExecutor_longestName(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
@@ -173,7 +174,7 @@ func TestRunpfileExecutor_longestName(t *testing.T) {
 }
 
 func TestRunpfileExecutor_longestName_Cached(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
@@ -192,14 +193,14 @@ func TestRunpfileExecutor_longestName_Cached(t *testing.T) {
 }
 
 func TestRunpfileExecutor_setupProcessCommand(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
 
 	rf := &Runpfile{}
 	executor := NewExecutor(rf)
-	appContext := GetApplicationContext()
+	appContext := newTestApplicationContext()
 
 	mockCmd := &mockRunpCommand{pid: 123}
 	mockProcess := &mockRunpProcess{
@@ -212,25 +213,27 @@ func TestRunpfileExecutor_setupProcessCommand(t *testing.T) {
 		Name: "test-unit",
 	}
 
-	logger := testLogger
-	cmd, err := executor.setupProcessCommand(unit, mockProcess, logger, appContext)
+	cmd, err := executor.setupProcessCommand(unit, mockProcess, testLogger, appContext)
 	if err != nil {
-		t.Errorf("setupProcessCommand() error = %v", err)
+		t.Fatalf("setupProcessCommand() error = %v", err)
 	}
-	if cmd == nil {
-		t.Error("setupProcessCommand() should return non-nil command")
+	if cmd != mockCmd {
+		t.Errorf("setupProcessCommand() = %v, want the process start command %v", cmd, mockCmd)
+	}
+	if report := appContext.GetReport(); len(report) != 0 {
+		t.Errorf("no report expected on success, got %q", report)
 	}
 }
 
 func TestRunpfileExecutor_setupProcessCommand_Error(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
 
 	rf := &Runpfile{}
 	executor := NewExecutor(rf)
-	appContext := GetApplicationContext()
+	appContext := newTestApplicationContext()
 
 	expectedErr := errors.New("command build error")
 	mockProcess := &mockRunpProcess{
@@ -243,25 +246,31 @@ func TestRunpfileExecutor_setupProcessCommand_Error(t *testing.T) {
 		Name: "test-unit",
 	}
 
-	logger := testLogger
-	cmd, err := executor.setupProcessCommand(unit, mockProcess, logger, appContext)
-	if err == nil {
-		t.Error("setupProcessCommand() should return error")
+	appContext.RegisterRunningProcess(mockProcess)
+	cmd, err := executor.setupProcessCommand(unit, mockProcess, testLogger, appContext)
+	if !errors.Is(err, expectedErr) {
+		t.Errorf("setupProcessCommand() error = %v, want %v", err, expectedErr)
 	}
 	if cmd != nil {
 		t.Error("setupProcessCommand() should return nil command on error")
 	}
+	if report := appContext.GetReport(); !slices.Equal(report, []string{expectedErr.Error()}) {
+		t.Errorf("report = %q, want the build error", report)
+	}
+	if _, running := appContext.GetRunningProcesses()["test-process"]; running {
+		t.Error("a process whose command cannot be built must not stay registered as running")
+	}
 }
 
 func TestRunpfileExecutor_verifyProcessStartability(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
 
 	rf := &Runpfile{}
 	executor := NewExecutor(rf)
-	appContext := GetApplicationContext()
+	appContext := newTestApplicationContext()
 
 	tests := []struct {
 		name      string
@@ -304,7 +313,7 @@ func TestRunpfileExecutor_verifyProcessStartability(t *testing.T) {
 }
 
 func TestRunpfileExecutor_isGracefulShutdown(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
@@ -342,11 +351,11 @@ func TestRunpfileExecutor_isGracefulShutdown(t *testing.T) {
 }
 
 func TestRunpfileExecutor_isGracefulShutdown_ExitError(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
-	appContext := GetApplicationContext()
+	appContext := newTestApplicationContext()
 	appContext.Lock()
 	wasShuttingDown := appContext.shuttingDown
 	appContext.shuttingDown = false
@@ -379,17 +388,6 @@ func TestRunpfileExecutor_isGracefulShutdown_ExitError(t *testing.T) {
 }
 
 func TestRunpfileExecutor_handleProcessError(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
-		Debug: false,
-		Color: false,
-	})
-
-	rf := &Runpfile{}
-	executor := NewExecutor(rf)
-	appContext := GetApplicationContext()
-	mockProcess := &mockRunpProcess{id: "test-process"}
-	logger := testLogger
-
 	tests := []struct {
 		name string
 		err  error
@@ -406,63 +404,61 @@ func TestRunpfileExecutor_handleProcessError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			executor.handleProcessError(tt.err, mockProcess, logger, appContext)
-			// Verifica che l'errore sia stato registrato
-			reports := appContext.GetReport()
-			if len(reports) == 0 {
-				t.Error("handleProcessError() should add report")
+			log := useTestLogger(t, LoggerConfig{})
+			executor := NewExecutor(&Runpfile{})
+			appContext := newTestApplicationContext()
+
+			executor.handleProcessError(tt.err, &mockRunpProcess{id: "test-process"}, log, appContext)
+
+			report := appContext.GetReport()
+			if len(report) != 1 {
+				t.Fatalf("expected exactly one report entry, got %q", report)
+			}
+			if !strings.HasPrefix(report[0], "test-process ") || !strings.Contains(report[0], tt.err.Error()) {
+				t.Errorf("report entry %q must name the process and the error %q", report[0], tt.err)
+			}
+			if !slices.ContainsFunc(log.outputLines(), func(l string) bool {
+				return strings.Contains(l, "test-process") && strings.Contains(l, tt.err.Error())
+			}) {
+				t.Errorf("error not logged, output: %q", log.outputLines())
 			}
 		})
 	}
 }
 
-func TestRunpfileExecutor_readProcessOutput(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
-		Debug: false,
-		Color: false,
-	})
+func TestRunpfileExecutor_readProcessOutput_LogsEveryLine(t *testing.T) {
+	useTestLogger(t, LoggerConfig{})
+	executor := NewExecutor(&Runpfile{})
+	// The process logger only receives the process output.
+	log := &stubLogger{}
 
-	rf := &Runpfile{}
-	executor := NewExecutor(rf)
-	mockProcess := &mockRunpProcess{id: "test-process"}
-	logger := testLogger
-
-	// Crea un pipe per simulare l'output del processo
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatalf("Failed to create pipe: %v", err)
 	}
 	defer r.Close()
-	defer w.Close()
-
-	// Scrivi alcuni dati nel pipe
-	testData := "line 1\nline 2\nline 3\n"
 	go func() {
-		w.WriteString(testData)
+		w.WriteString("line 1\nline 2\r\nline 3\n")
 		w.Close()
 	}()
 
-	// Aspetta un po' per permettere la scrittura
-	time.Sleep(100 * time.Millisecond)
+	executor.readProcessOutput(r, &mockRunpProcess{id: "test-process"}, log)
 
-	executor.readProcessOutput(r, mockProcess, logger)
-
-	// Verifica che l'output sia stato letto
-	outputLines := testLogger.outputLines()
-	if len(outputLines) == 0 {
-		t.Error("readProcessOutput() should read and log output")
+	want := []string{"line 1\n", "line 2\n", "line 3\n"}
+	if got := log.outputLines(); !slices.Equal(got, want) {
+		t.Errorf("logged lines = %q, want %q", got, want)
 	}
 }
 
 func TestRunpfileExecutor_startProcessCommand(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
 
 	rf := &Runpfile{}
 	executor := NewExecutor(rf)
-	appContext := GetApplicationContext()
+	appContext := newTestApplicationContext()
 	mockProcess := &mockRunpProcess{id: "test-process"}
 	logger := testLogger
 
@@ -502,14 +498,13 @@ func TestRunpfileExecutor_startProcessCommand(t *testing.T) {
 }
 
 func TestRunpfileExecutor_handleAwaitResources(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
 
 	rf := &Runpfile{}
 	executor := NewExecutor(rf)
-	appContext := GetApplicationContext()
 	logger := testLogger
 
 	tests := []struct {
@@ -544,8 +539,7 @@ func TestRunpfileExecutor_handleAwaitResources(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Reset appContext per ogni test
-			appContext = GetApplicationContext()
+			appContext := newTestApplicationContext()
 			err := executor.handleAwaitResources(tt.process, logger, appContext)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("handleAwaitResources() error = %v, wantErr %v", err, tt.wantErr)
@@ -555,7 +549,7 @@ func TestRunpfileExecutor_handleAwaitResources(t *testing.T) {
 }
 
 func TestRunpfileExecutor_startUnit_PipeError(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
@@ -587,7 +581,7 @@ func TestRunpfileExecutor_startUnit_PipeError(t *testing.T) {
 }
 
 func TestRunpfileExecutor_StartReturnsErrorOnUnitFailure(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
@@ -615,7 +609,7 @@ func TestRunpfileExecutor_StartReturnsErrorOnUnitFailure(t *testing.T) {
 }
 
 func TestRunpfileExecutor_skippedUnits(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	makeFailingHost := func() *HostProcess {
 		h := &HostProcess{Executable: "echo"}
@@ -675,9 +669,13 @@ func TestWarnInsecureSSHTunnels(t *testing.T) {
 	skipped := map[string]bool{"skipped-insecure": true}
 
 	// Redirect stderr to capture the warning output.
-	r, w, _ := os.Pipe()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	oldStderr := os.Stderr
 	os.Stderr = w
+	t.Cleanup(func() { os.Stderr = oldStderr })
 
 	warnInsecureSSHTunnels(units, skipped)
 
@@ -707,7 +705,7 @@ func TestWarnInsecureSSHTunnels(t *testing.T) {
 // A line longer than any internal buffer must not stop the reading of the
 // output: the process would block writing to a full pipe.
 func TestReadProcessOutput_LongLine(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	long := strings.Repeat("a", 200*1024)
 	input := long + "\nafter\r\nlast"
 	lineCh := make(chan string, 16)

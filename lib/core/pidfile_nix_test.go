@@ -25,7 +25,7 @@ func startGroupLeader(t *testing.T, script string) *exec.Cmd {
 // A PID file whose PID now belongs to a different process must not cause
 // that process to be signalled.
 func TestStopByPIDFile_StalePIDIsNotSignalled(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	cmd := startGroupLeader(t, "sleep 5")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestStopByPIDFile_StalePIDIsNotSignalled(t *testing.T) {
 
 // Stopping through the PID file must stop the children of the unit's shell.
 func TestStopByPIDFile_StopsProcessGroup(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	cmd := startGroupLeader(t, "sleep 30 & echo $!; wait")
 	stdout, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {

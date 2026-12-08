@@ -1,11 +1,12 @@
 package core
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
 
-// stubProcess is a simple stub implementation of RunpProcess for testing purposes
+// stubProcess is a minimal RunpProcess whose methods do nothing.
 type stubProcess struct {
 	id string
 }
@@ -29,160 +30,106 @@ func (s *stubProcess) PreStart() error                    { return nil }
 func (s *stubProcess) OnStarted(_ int)                    {}
 func (s *stubProcess) PostStop()                          {}
 
-func TestGetRunningProcesses(t *testing.T) {
-	ctx := GetApplicationContext()
+// newTestApplicationContext returns an ApplicationContext of its own for a
+// test: the global one returned by GetApplicationContext is shared by every
+// test, and state left there by a test makes the assertions of the others
+// pass or fail regardless of the code under test.
+func newTestApplicationContext() *ApplicationContext {
+	return &ApplicationContext{
+		runningProcesses: make(map[string]RunpProcess),
+		shutdownCh:       make(chan struct{}),
+	}
+}
 
-	// Clear previous state
-	ctx.runningProcesses = make(map[string]RunpProcess)
+func TestGetRunningProcesses_NewContext_IsEmptyNonNilMap(t *testing.T) {
+	ctx := newTestApplicationContext()
 
-	// Verify initial state is empty
 	processes := ctx.GetRunningProcesses()
+
 	if processes == nil {
-		t.Error("GetRunningProcesses should return a non-nil map")
+		t.Fatal("GetRunningProcesses should return a non-nil map")
 	}
 	if len(processes) != 0 {
-		t.Errorf("Expected empty map, got %d processes", len(processes))
+		t.Errorf("expected no processes, got %v", processes)
 	}
+}
 
-	// Register a process
+func TestRegisterRunningProcess_TwoProcesses_BothReturnedByID(t *testing.T) {
+	ctx := newTestApplicationContext()
 	proc1 := &stubProcess{id: "proc1"}
-	ctx.RegisterRunningProcess(proc1)
-
-	// Verify process is registered
-	processes = ctx.GetRunningProcesses()
-	if len(processes) != 1 {
-		t.Errorf("Expected 1 process, got %d", len(processes))
-	}
-	if processes["proc1"] == nil {
-		t.Error("Expected proc1 to be in the map")
-	}
-
-	// Register another process
 	proc2 := &stubProcess{id: "proc2"}
+
+	ctx.RegisterRunningProcess(proc1)
 	ctx.RegisterRunningProcess(proc2)
 
-	processes = ctx.GetRunningProcesses()
+	processes := ctx.GetRunningProcesses()
 	if len(processes) != 2 {
-		t.Errorf("Expected 2 processes, got %d", len(processes))
+		t.Fatalf("expected 2 processes, got %v", processes)
+	}
+	if processes["proc1"] != proc1 || processes["proc2"] != proc2 {
+		t.Errorf("processes not registered under their ID: %v", processes)
 	}
 }
 
-func TestGetReport(t *testing.T) {
-	ctx := GetApplicationContext()
+func TestGetReport_NewContext_IsEmptyNonNilSlice(t *testing.T) {
+	ctx := newTestApplicationContext()
 
-	// Clear previous state
-	ctx.report = []string{}
-
-	// Verify initial state is empty
 	report := ctx.GetReport()
+
 	if report == nil {
-		t.Error("GetReport should return a non-nil slice")
+		t.Fatal("GetReport should return a non-nil slice")
 	}
 	if len(report) != 0 {
-		t.Errorf("Expected empty report, got %d items", len(report))
-	}
-
-	// Add a report entry
-	ctx.AddReport("message1")
-
-	// Verify report entry is present
-	report = ctx.GetReport()
-	if len(report) != 1 {
-		t.Errorf("Expected 1 report, got %d", len(report))
-	}
-	if report[0] != "message1" {
-		t.Errorf("Expected 'message1', got '%s'", report[0])
+		t.Errorf("expected empty report, got %q", report)
 	}
 }
 
-func TestAddReport(t *testing.T) {
-	ctx := GetApplicationContext()
+func TestAddReport_SeveralMessages_KeptInInsertionOrder(t *testing.T) {
+	ctx := newTestApplicationContext()
 
-	// Clear previous state
-	ctx.report = []string{}
-
-	// Add multiple report entries
 	ctx.AddReport("first message")
 	ctx.AddReport("second message")
 	ctx.AddReport("third message")
 
-	// Verifica che tutti siano presenti
-	report := ctx.GetReport()
-	if len(report) != 3 {
-		t.Errorf("Expected 3 reports, got %d", len(report))
+	want := []string{"first message", "second message", "third message"}
+	if got := ctx.GetReport(); !slices.Equal(got, want) {
+		t.Errorf("report = %q, want %q", got, want)
 	}
-	if report[0] != "first message" {
-		t.Errorf("Expected 'first message', got '%s'", report[0])
-	}
-	if report[1] != "second message" {
-		t.Errorf("Expected 'second message', got '%s'", report[1])
-	}
-	if report[2] != "third message" {
-		t.Errorf("Expected 'third message', got '%s'", report[2])
-	}
+}
 
-	// Test con stringa vuota
+func TestAddReport_EmptyMessage_IsKept(t *testing.T) {
+	ctx := newTestApplicationContext()
+
 	ctx.AddReport("")
-	report = ctx.GetReport()
-	if len(report) != 4 {
-		t.Errorf("Expected 4 reports after adding empty string, got %d", len(report))
-	}
-	if report[3] != "" {
-		t.Errorf("Expected empty string, got '%s'", report[3])
+
+	if got := ctx.GetReport(); !slices.Equal(got, []string{""}) {
+		t.Errorf("report = %q, want one empty entry", got)
 	}
 }
 
-func TestSetShuttingDown(t *testing.T) {
-	ctx := GetApplicationContext()
+func TestIsShuttingDown_NewContext_IsFalse(t *testing.T) {
+	ctx := newTestApplicationContext()
 
-	// Reset state
-	ctx.shuttingDown = false
-
-	// Verify initial state
 	if ctx.IsShuttingDown() {
-		t.Error("Expected IsShuttingDown to return false initially")
-	}
-
-	// Set shutting down
-	ctx.SetShuttingDown()
-
-	// Verify state changed
-	if !ctx.IsShuttingDown() {
-		t.Error("Expected IsShuttingDown to return true after SetShuttingDown")
-	}
-
-	// Set again (should remain true)
-	ctx.SetShuttingDown()
-	if !ctx.IsShuttingDown() {
-		t.Error("Expected IsShuttingDown to remain true after second SetShuttingDown")
+		t.Error("a new context must not be shutting down")
 	}
 }
 
-func TestIsShuttingDown(t *testing.T) {
-	ctx := GetApplicationContext()
+func TestSetShuttingDown_CalledTwice_StaysTrue(t *testing.T) {
+	ctx := newTestApplicationContext()
 
-	// Reset state
-	ctx.shuttingDown = false
-
-	// Test initial state
-	if ctx.IsShuttingDown() {
-		t.Error("Expected IsShuttingDown to return false initially")
-	}
-
-	// Set shutting down
-	ctx.shuttingDown = true
-
-	// Test after setting
+	ctx.SetShuttingDown()
 	if !ctx.IsShuttingDown() {
-		t.Error("Expected IsShuttingDown to return true after setting")
+		t.Fatal("expected IsShuttingDown true after SetShuttingDown")
+	}
+	ctx.SetShuttingDown()
+	if !ctx.IsShuttingDown() {
+		t.Error("expected IsShuttingDown to stay true after a second SetShuttingDown")
 	}
 }
 
 func TestTriggerShutdown(t *testing.T) {
-	ctx := &ApplicationContext{
-		runningProcesses: make(map[string]RunpProcess),
-		shutdownCh:       make(chan struct{}),
-	}
+	ctx := newTestApplicationContext()
 
 	select {
 	case <-ctx.ShutdownChan():

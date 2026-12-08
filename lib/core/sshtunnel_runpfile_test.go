@@ -24,7 +24,7 @@ type expectedSSHTunnelProcess struct {
 
 func TestParsingSSHTunnelProcess(t *testing.T) {
 
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})

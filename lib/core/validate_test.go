@@ -6,7 +6,7 @@ import (
 )
 
 func TestValidateRunpfile(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 
 	t.Run("valid Runpfile returns no errors", func(t *testing.T) {
 		rf := &Runpfile{

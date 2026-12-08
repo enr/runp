@@ -2,7 +2,7 @@ package core
 
 import (
 	"fmt"
-	"io/ioutil"
+	"io"
 	mr "math/rand"
 	"os"
 	"strconv"
@@ -27,7 +27,7 @@ func captureOutput(f func(), t *testing.T) string {
 	// Read while f writes: a full pipe nobody reads blocks the writer.
 	done := make(chan []byte)
 	go func() {
-		out, _ := ioutil.ReadAll(r)
+		out, _ := io.ReadAll(r)
 		done <- out
 	}()
 	f()

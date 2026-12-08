@@ -55,7 +55,7 @@ func TestEtcHostsOk(t *testing.T) {
 		`rhino.acme.com`,
 	}
 
-	ui = CreateMainLogger(" ", 6, "%s> ", true, false)
+	useTestLogger(t, LoggerConfig{Debug: true})
 
 	sut := &EtcHostsPrecondition{
 		Contains: wanted,
@@ -81,7 +81,7 @@ func TestEtcHostsKo(t *testing.T) {
 		`host.docker.internal`,
 	}
 
-	ui = CreateMainLogger(" ", 6, "%s> ", true, false)
+	useTestLogger(t, LoggerConfig{Debug: true})
 
 	sut := &EtcHostsPrecondition{
 		Contains: wanted,

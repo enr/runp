@@ -62,17 +62,22 @@ units:
 // A unit must start as soon as its own dependencies are ready, without
 // waiting for unrelated units in the same "layer" to exit.
 func TestStart_DependentsDoNotWaitForUnrelatedUnits(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "dependent-ran")
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "dependent-ran")
+	// svc and unrelated keep running until the test creates the release
+	// file: no fixed duration to tune against the machine speed.
+	release := filepath.Join(dir, "release")
+	waitRelease := "while [ ! -f " + release + " ]; do sleep 0.02; done"
 	sut := newLifetimeExecutor(t, `
 units:
   svc:
     ready:
       delay: 100ms
     host:
-      command: "sleep 3"
+      command: "`+waitRelease+`"
   unrelated:
     host:
-      command: "sleep 3"
+      command: "`+waitRelease+`"
   dependent:
     depends_on: [svc]
     host:
@@ -81,7 +86,7 @@ units:
 	done := make(chan error, 1)
 	go func() { done <- sut.Start() }()
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if _, err := os.Stat(marker); err == nil {
 			break
@@ -90,6 +95,9 @@ units:
 			t.Fatal("dependent did not start while an unrelated unit was still running")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	select {
 	case err := <-done:
@@ -104,7 +112,7 @@ units:
 // Vars in workdir are resolved when units start, with the final vars
 // (runp_root and --var overrides are only set after loading).
 func TestWorkdirVarsResolvedAtStart(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "other"), 0755); err != nil {
 		t.Fatal(err)
@@ -146,7 +154,7 @@ units:
 }
 
 func TestHostStartCommandRejectsMissingWorkdir(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	p := &HostProcess{CommandLine: "true", WorkingDir: filepath.Join(t.TempDir(), "missing")}
 	_, err := p.StartCommand()
 	if err == nil || !strings.Contains(err.Error(), "working directory") {
@@ -169,7 +177,18 @@ units:
       command: "touch `+marker+`"
 `)
 	start := time.Now()
-	go sut.Start()
+	done := make(chan error, 1)
+	go func() { done <- sut.Start() }()
+	// Stop the units and wait for Start: a Start left running would outlive
+	// the test and interfere with the following ones.
+	t.Cleanup(func() {
+		sut.abort()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("Start did not return after abort")
+		}
+	})
 	for time.Since(start) < 3*time.Second {
 		if _, err := os.Stat(marker); err == nil {
 			return

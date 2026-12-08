@@ -8,7 +8,7 @@ import (
 )
 
 func TestEnvVarsPreconditionExists(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -36,7 +36,7 @@ func TestEnvVarsPreconditionExists(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionExistsEmpty(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -67,7 +67,7 @@ func TestEnvVarsPreconditionExistsEmpty(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionNotExists(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -93,7 +93,7 @@ func TestEnvVarsPreconditionNotExists(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionNotExistsButExists(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -124,7 +124,7 @@ func TestEnvVarsPreconditionNotExistsButExists(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionEquals(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -153,7 +153,7 @@ func TestEnvVarsPreconditionEquals(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionEqualsMismatch(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -185,7 +185,7 @@ func TestEnvVarsPreconditionEqualsMismatch(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionMultiple(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -223,7 +223,7 @@ func TestEnvVarsPreconditionMultiple(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionIsSet(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -249,7 +249,7 @@ func TestEnvVarsPreconditionIsSet(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionInvalidCondition(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -280,7 +280,7 @@ func TestEnvVarsPreconditionInvalidCondition(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionMissingName(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -304,7 +304,7 @@ func TestEnvVarsPreconditionMissingName(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionMissingValueForEquals(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -329,7 +329,7 @@ func TestEnvVarsPreconditionMissingValueForEquals(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionEqualsNotSet(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -359,7 +359,7 @@ func TestEnvVarsPreconditionEqualsNotSet(t *testing.T) {
 }
 
 func TestEnvVarsPreconditionMultipleWithFailures(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -451,7 +451,7 @@ env_vars:
 }
 
 func TestEnvVarsPreconditionYAMLParsingInPreconditions(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})

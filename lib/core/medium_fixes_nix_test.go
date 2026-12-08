@@ -41,7 +41,7 @@ exit 0
 }
 
 func TestContainerIsStartableExistingStoppedContainer(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	runner, _ := fakeContainerRunner(t, true, "exited", "")
 	cp := &ContainerProcess{Image: "alpine", environmentSettings: &EnvironmentSettings{ContainerRunnerExe: runner}}
 	cp.SetID("web")
@@ -61,7 +61,7 @@ func TestContainerIsStartableExistingStoppedContainer(t *testing.T) {
 }
 
 func TestStopContainerRefusesOtherProject(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	runner, log := fakeContainerRunner(t, true, "running", "other123")
 	cp := &ContainerProcess{Image: "alpine", project: "mine4567"}
 	cp.SetID("db")
@@ -77,7 +77,7 @@ func TestStopContainerRefusesOtherProject(t *testing.T) {
 
 // Verifying preconditions (also done by --dry-run) must not create networks.
 func TestContainerVerifyPreconditionsHasNoSideEffects(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	runner, log := fakeContainerRunner(t, false, "", "")
 	cp := &ContainerProcess{Image: "alpine", environmentSettings: &EnvironmentSettings{ContainerRunnerExe: runner}}
 	if res := cp.VerifyPreconditions(); res.Vote != Proceed {
@@ -96,7 +96,7 @@ func TestContainerVerifyPreconditionsHasNoSideEffects(t *testing.T) {
 
 // --dry-run must not connect to the SSH jump server to run test_command.
 func TestDryRunDoesNotRunSSHTestCommand(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	rf := &Runpfile{Units: map[string]*RunpUnit{
 		"tunnel": {Name: "tunnel", SSHTunnel: &SSHTunnelProcess{
 			User: "u", Auth: Auth{Secret: "s"}, InsecureIgnoreHostKey: true,

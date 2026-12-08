@@ -147,12 +147,12 @@ func TestAwaitReady_Output_Timeout(t *testing.T) {
 
 func TestAwaitReady_Output_PatternSentAsync(t *testing.T) {
 	rc := ReadyCondition{Output: "go!", Timeout: "5s"}
-	ch := make(chan string, 4)
+	// Unbuffered: each send completes only once AwaitReady is reading, so
+	// the lines arrive while it is already waiting.
+	ch := make(chan string)
 
 	go func() {
-		time.Sleep(30 * time.Millisecond)
 		ch <- "almost..."
-		time.Sleep(30 * time.Millisecond)
 		ch <- "go!"
 	}()
 
@@ -178,16 +178,22 @@ func TestAwaitReady_Cmd_Timeout(t *testing.T) {
 }
 
 func TestAwaitReady_Cmd_SucceedsAfterRetry(t *testing.T) {
-	tmpFile := t.TempDir() + "/ready.flag"
+	// The command counts its runs and succeeds at the third: no sleep, the
+	// retries are what makes it succeed.
+	counter := t.TempDir() + "/runs"
+	cmdLine := `n=$(cat ` + counter + ` 2>/dev/null || echo 0); n=$((n+1)); echo $n > ` + counter + `; [ "$n" -ge 3 ]`
 
-	go func() {
-		time.Sleep(1200 * time.Millisecond)
-		os.WriteFile(tmpFile, []byte("ready"), 0644) //nolint:errcheck
-	}()
-
-	rc := ReadyCondition{Cmd: "test -f " + tmpFile, Timeout: "10s"}
+	rc := ReadyCondition{Cmd: cmdLine, Timeout: "10s"}
 	if err := AwaitReady(rc, nil, nil, testLogger); err != nil {
 		t.Fatalf("expected nil after retry, got %v", err)
+	}
+
+	runs, err := os.ReadFile(counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(runs)); got != "3" {
+		t.Errorf("ready.cmd ran %s times, want 3 (stop at the first success)", got)
 	}
 }
 
@@ -290,7 +296,7 @@ units:
 // --- Executor integration: ready.delay ---
 
 func TestStartUnit_ReadyDelay_AdvancesLayer(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	// infra has a 100ms ready delay and exits immediately.
 	// api depends on infra and should start after infra signals ready
@@ -344,7 +350,7 @@ units:
 // --- Executor integration: ready.output ---
 
 func TestStartUnit_ReadyOutput_AdvancesLayer(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	// server prints READY_SIGNAL and exits; client depends on server.
 	spec := `
@@ -396,7 +402,7 @@ units:
 // --- Executor integration: ready.cmd ---
 
 func TestStartUnit_ReadyCmd_AdvancesLayer(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	flagFile := t.TempDir() + "/ready.flag"
 

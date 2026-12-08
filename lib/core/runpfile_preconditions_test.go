@@ -5,14 +5,14 @@ import (
 )
 
 func TestPreconditions(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
 	runpfilePath := "../../testdata/runpfiles/preconditions.yml"
 	rp, err := LoadRunpfileFromPath(runpfilePath)
 	if err != nil {
-		t.Errorf("Runppfile %s, load error %v", runpfilePath, err)
+		t.Errorf("Runpfile %s, load error %v", runpfilePath, err)
 	}
 	isActuallyValid, _ := IsRunpfileValid(rp)
 	if !isActuallyValid {

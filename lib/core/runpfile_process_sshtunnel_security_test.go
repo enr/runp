@@ -4,9 +4,7 @@ package core
 
 import (
 	"fmt"
-	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,7 +50,7 @@ func writeKnownHostsFile(t *testing.T, hostPattern, pubKeyLine string) string {
 // This test exposes the MITM vulnerability: it FAILs before the fix
 // (InsecureIgnoreHostKey allows any key) and PASSes after it.
 func TestSSHTunnelProcess_HostKeyVerification_RejectsWrongKey(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: true, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: true, Color: false})
 
 	sshUser := "test"
 	sshSecret := "test"
@@ -95,79 +93,11 @@ func TestSSHTunnelProcess_HostKeyVerification_RejectsWrongKey(t *testing.T) {
 	}
 }
 
-// startExecSSHServer starts a minimal SSH server that handles exec requests,
-// replies immediately (before waiting for the process), and sends the exit-status
-// so session.Run on the client side receives the correct exit code.
-// This avoids the deadlock in easyssh.SessionHandler where req.Reply is sent
-// only after command.Wait(), causing the client's SendRequest to block forever.
-func startExecSSHServer(t *testing.T, listener net.Listener, config *ssh.ServerConfig) {
-	t.Helper()
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			_, chans, reqs, err := ssh.NewServerConn(conn, config)
-			if err != nil {
-				continue
-			}
-			go ssh.DiscardRequests(reqs)
-			go func() {
-				for newChan := range chans {
-					if newChan.ChannelType() != "session" {
-						newChan.Reject(ssh.UnknownChannelType, "unknown channel type")
-						continue
-					}
-					ch, requests, err := newChan.Accept()
-					if err != nil {
-						return
-					}
-					go serveExecSession(ch, requests)
-				}
-			}()
-		}
-	}()
-}
-
-func serveExecSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
-	defer ch.Close()
-	for req := range reqs {
-		switch req.Type {
-		case "exec":
-			var payload struct{ Command string }
-			if err := ssh.Unmarshal(req.Payload, &payload); err != nil {
-				req.Reply(false, nil)
-				return
-			}
-			req.Reply(true, nil)
-			cmd := exec.Command("sh", "-c", payload.Command)
-			cmd.Stdout = ch
-			cmd.Stderr = ch.Stderr()
-			exitCode := uint32(0)
-			if err := cmd.Run(); err != nil {
-				if exitErr, ok := err.(*exec.ExitError); ok {
-					exitCode = uint32(exitErr.ExitCode())
-				} else {
-					exitCode = 1
-				}
-			}
-			ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{exitCode}))
-			return
-		default:
-			if req.WantReply {
-				req.Reply(false, nil)
-			}
-		}
-	}
-}
-
 // TestExecuteCmd_FailingCommandReturnsError verifies that executeCmd propagates
 // a non-zero exit status from the remote command as an error instead of
-// silently succeeding.  Before the fix, session.Run() errors were discarded
-// and the function always returned nil — making VerifyPreconditions useless.
+// silently succeeding: otherwise VerifyPreconditions could never fail.
 func TestExecuteCmd_FailingCommandReturnsError(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: true, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: true, Color: false})
 
 	sshUser := "test"
 	sshSecret := "test"
@@ -184,7 +114,7 @@ func TestExecuteCmd_FailingCommandReturnsError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	startExecSSHServer(t, listener, sshConfig)
+	startSSHServer(listener, sshConfig, t)
 
 	correctKeyLine := pubKeyKnownHostsLine(t, "../../testdata/keys/runp.pub")
 	hostPattern := fmt.Sprintf("[%s]:%d", host, port)
@@ -207,7 +137,7 @@ func TestExecuteCmd_FailingCommandReturnsError(t *testing.T) {
 // TestSSHTunnelProcess_HostKeyVerification_AcceptsCorrectKey verifies that
 // ssh.Dial succeeds when the server presents the key in known_hosts.
 func TestSSHTunnelProcess_HostKeyVerification_AcceptsCorrectKey(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: true, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: true, Color: false})
 
 	sshUser := "test"
 	sshSecret := "test"

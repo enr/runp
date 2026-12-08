@@ -33,7 +33,7 @@ func TestSplitCommandLine(t *testing.T) {
 }
 
 func TestContainerBuildArgs_NoShellInjection(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 	cp := &ContainerProcess{
 		Image:   "alpine:{{vars tag}}",
 		Ports:   []string{"{{vars port}}:80"},

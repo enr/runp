@@ -19,7 +19,7 @@ var osTestCases = []osPreconditionTestCase{
 
 func TestOsPrecondition(t *testing.T) {
 
-	ui = CreateMainLogger(" ", 6, "%s> ", true, false)
+	useTestLogger(t, LoggerConfig{Debug: true})
 	for _, c := range osTestCases {
 		sut := &OsPrecondition{
 			Inclusions: c.inclusions,

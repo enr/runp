@@ -203,7 +203,7 @@ func TestSSHTunnelProcess_resolveEnvironment(t *testing.T) {
 	if len(env) == 0 {
 		t.Error("resolveEnvironment() should return non-empty environment")
 	}
-	// Verifica che le variabili siano presenti
+	// The configured variables must be present.
 	foundVar1 := false
 	for _, e := range env {
 		if e == "VAR1=value1" {
@@ -228,7 +228,7 @@ func TestSSHTunnelProcess_resolveEnvironment_Empty(t *testing.T) {
 }
 
 func TestPublicKeyFile(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: false,
 		Color: false,
 	})
@@ -272,22 +272,21 @@ func TestPublicKeyFile(t *testing.T) {
 	}
 }
 
-func TestSSHTunnelProcess_SetPreconditions(t *testing.T) {
+func TestSSHTunnelProcess_SetPreconditions_AreUsedByVerify(t *testing.T) {
 	p := &SSHTunnelProcess{}
-	preconditions := Preconditions{
-		Os: OsPrecondition{},
-	}
-	p.SetPreconditions(preconditions)
-	// Verifica che le preconditions siano state impostate
+	p.SetPreconditions(Preconditions{
+		Os: OsPrecondition{Inclusions: []string{"no-such-os"}},
+	})
+
 	result := p.VerifyPreconditions()
-	// Se non ci sono preconditions impostate, dovrebbe restituire Proceed
-	if result.Vote != Proceed && result.Vote != Stop {
-		t.Errorf("Expected Vote to be Proceed or Stop, got %v", result.Vote)
+
+	if result.Vote != Stop {
+		t.Errorf("Expected Stop from the OS precondition just set, got %v (%v)", result.Vote, result.Reasons)
 	}
 }
 
 func TestSSHTunnelProcess_executeCmd(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{
+	useTestLogger(t, LoggerConfig{
 		Debug: true,
 		Color: false,
 	})
@@ -328,7 +327,7 @@ func TestSSHTunnelProcess_executeCmd(t *testing.T) {
 // ssh.AuthMethod alongside other methods. A nil ssh.AuthMethod causes a
 // panic when the SSH client iterates auth methods at connection time.
 func TestResolveSSHCommandConfiguration_InvalidIdentityFile(t *testing.T) {
-	ConfigureUI(testLogger, LoggerConfig{Debug: false, Color: false})
+	useTestLogger(t, LoggerConfig{Debug: false, Color: false})
 
 	f, err := os.CreateTemp("", "invalid_ssh_key_*")
 	if err != nil {

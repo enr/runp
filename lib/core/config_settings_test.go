@@ -9,7 +9,7 @@ import (
 )
 
 func TestGetSettingValueUnknownKey(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 	_, err := GetSettingValue("nonexistent_key")
 	if err == nil {
 		t.Fatal("Expected error for unknown key, got nil")
@@ -17,7 +17,7 @@ func TestGetSettingValueUnknownKey(t *testing.T) {
 }
 
 func TestGetSettingValueDefault(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	homedir.Reset()
@@ -33,7 +33,7 @@ func TestGetSettingValueDefault(t *testing.T) {
 }
 
 func TestSetAndGetSettingValue(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	homedir.Reset()
@@ -59,7 +59,7 @@ func TestSetAndGetSettingValue(t *testing.T) {
 }
 
 func TestSetSettingValueUnknownKey(t *testing.T) {
-	ui = CreateMainLogger(" ", 6, "TEST", false, false)
+	useTestLogger(t, LoggerConfig{Debug: false})
 	err := SetSettingValue("unknown_key", "value")
 	if err == nil {
 		t.Fatal("Expected error for unknown key, got nil")
