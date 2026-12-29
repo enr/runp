@@ -28,7 +28,7 @@ func (r *ValidationResult) Valid() bool {
 //   - variable references that are not declared in the vars section
 //   - circular variable references in the vars section
 //   - invalid durations (stop_timeout, await.timeout, ready.delay/timeout)
-//   - ready.resource URLs that are malformed or have an unsupported scheme
+//   - await.resource and ready.resource URLs that are malformed or have an unsupported scheme
 //   - env_file entries that are missing (unless optional) or malformed
 //
 // Warnings (informational, do not fail validation):
@@ -46,7 +46,7 @@ func ValidateRunpfile(rf *Runpfile) ValidationResult {
 	result.Errors = append(result.Errors, validateDependsOn(rf)...)
 	result.Errors = append(result.Errors, validateEnvFiles(rf)...)
 	result.Errors = append(result.Errors, validateDurations(rf, false)...)
-	result.Errors = append(result.Errors, validateReadyResources(rf, false)...)
+	result.Errors = append(result.Errors, validateResources(rf, false)...)
 
 	result.Warnings = append(result.Warnings, collectPreconditionWarnings(rf)...)
 	result.Warnings = append(result.Warnings, collectAwaitWarnings(rf)...)
@@ -364,9 +364,9 @@ func unitDurationErrors(name string, unit *RunpUnit, resolved bool) []error {
 	return errs
 }
 
-// validateReadyResources checks the ready.resource URL of every unit. resolved
-// has the same meaning as in validateDurations.
-func validateReadyResources(rf *Runpfile, resolved bool) []error {
+// validateResources checks the await.resource and ready.resource URLs of every
+// unit. resolved has the same meaning as in validateDurations.
+func validateResources(rf *Runpfile, resolved bool) []error {
 	unitNames := make([]string, 0, len(rf.Units))
 	for name := range rf.Units {
 		unitNames = append(unitNames, name)
@@ -379,17 +379,34 @@ func validateReadyResources(rf *Runpfile, resolved bool) []error {
 		if unit == nil {
 			continue
 		}
-		resource := unit.Ready.Resource
-		if resolved {
-			resource = unit.Ready.expand(unit.vars).Resource
-		}
+		errs = append(errs, unitResourceErrors(name, unit, resolved)...)
+	}
+	return errs
+}
+
+func unitResourceErrors(name string, unit *RunpUnit, resolved bool) []error {
+	var errs []error
+	check := func(field, resource string) {
 		if resource == "" || (!resolved && varsRegexp.MatchString(resource)) {
-			continue
+			return
 		}
 		if err := checkResourceURL(resource); err != nil {
-			errs = append(errs, fmt.Errorf("unit %q: invalid ready.resource %q: %w", name, resource, err))
+			errs = append(errs, fmt.Errorf("unit %q: invalid %s %q: %w", name, field, resource, err))
 		}
 	}
+
+	// An await block without timeout is ignored, see collectAwaitWarnings.
+	if await := unitAwait(unit); await.Timeout != "" {
+		if resolved {
+			await.Resource = unit.Process().AwaitResource()
+		}
+		check("await.resource", await.Resource)
+	}
+	rc := unit.Ready
+	if resolved {
+		rc = rc.expand(unit.vars)
+	}
+	check("ready.resource", rc.Resource)
 	return errs
 }
 

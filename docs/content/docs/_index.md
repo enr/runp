@@ -235,7 +235,7 @@ Unknown keys are reported with the line, the section and the closest valid key:
 Exit codes:
 
 - `0` — file is valid
-- `1` — validation errors found (missing process type, invalid unit name, undeclared variable, unknown `depends_on` reference, cycle, invalid `ready.resource`)
+- `1` — validation errors found (missing process type, invalid unit name, undeclared variable, unknown `depends_on` reference, cycle, invalid `await.resource` or `ready.resource`)
 - `2` — file cannot be loaded (not found or invalid YAML)
 
 Warnings do not change the exit code. They report OS or runp-version preconditions that would skip a unit on
@@ -621,7 +621,8 @@ If the resource is not available within the timeout, the unit fails to start: as
 started, runp stops the units already running and exits with an error.
 
 Supported resources: `file:///path`, `tcp://host:port/` (also `tcp4`, `tcp6`), `unix:///path/to/socket`,
-`http://` and `https://` URLs.
+`http://` and `https://` URLs. Malformed URLs and unsupported schemes are reported by `runp validate`, and by
+`runp up` before any unit starts.
 
 ``` yaml
 units:

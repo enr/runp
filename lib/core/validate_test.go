@@ -285,12 +285,50 @@ func TestValidateReadyResourcesResolved(t *testing.T) {
 	unit := &RunpUnit{Name: "u", Ready: ReadyCondition{Resource: "{{vars url}}"}, Host: &HostProcess{}}
 	rf := &Runpfile{Units: map[string]*RunpUnit{"u": unit}}
 	unit.vars = map[string]string{"url": "http://localhost:80/"}
-	if errs := validateReadyResources(rf, true); len(errs) != 0 {
+	if errs := validateResources(rf, true); len(errs) != 0 {
 		t.Errorf("unexpected errors: %v", errs)
 	}
 	unit.vars = map[string]string{"url": "ftp://localhost/"}
-	if errs := validateReadyResources(rf, true); len(errs) != 1 {
+	if errs := validateResources(rf, true); len(errs) != 1 {
 		t.Errorf("expected one error, got %v", errs)
+	}
+}
+
+func TestValidateAwaitResources(t *testing.T) {
+	tests := []struct {
+		name     string
+		await    AwaitCondition
+		resolved bool
+		want     string // substring of the single expected error, "" for none
+	}{
+		{"valid", AwaitCondition{Resource: "tcp4://localhost:5432/", Timeout: "1s"}, false, ""},
+		{"no resource", AwaitCondition{Timeout: "1s"}, false, ""},
+		{"unsupported scheme", AwaitCondition{Resource: "ftp://localhost/", Timeout: "1s"}, false, "unsupported scheme"},
+		{"no scheme", AwaitCondition{Resource: "localhost:5432", Timeout: "1s"}, false, "unsupported scheme"},
+		{"ignored without timeout", AwaitCondition{Resource: "ftp://localhost/"}, false, ""},
+		{"vars not resolved yet", AwaitCondition{Resource: "{{vars url}}", Timeout: "1s"}, false, ""},
+		{"vars resolved", AwaitCondition{Resource: "{{vars url}}", Timeout: "1s"}, true, "unsupported scheme"},
+	}
+	vars := map[string]string{"url": "ftp://localhost/"}
+	for _, tt := range tests {
+		for kind, unit := range map[string]*RunpUnit{
+			"host":       {Host: &HostProcess{Await: tt.await, vars: vars}},
+			"container":  {Container: &ContainerProcess{Await: tt.await, vars: vars}},
+			"ssh_tunnel": {SSHTunnel: &SSHTunnelProcess{Await: tt.await, vars: vars}},
+		} {
+			t.Run(tt.name+"/"+kind, func(t *testing.T) {
+				errs := validateResources(&Runpfile{Units: map[string]*RunpUnit{"u": unit}}, tt.resolved)
+				if tt.want == "" {
+					if len(errs) != 0 {
+						t.Errorf("unexpected errors: %v", errs)
+					}
+					return
+				}
+				if len(errs) != 1 || !strings.Contains(errs[0].Error(), "await.resource") || !strings.Contains(errs[0].Error(), tt.want) {
+					t.Errorf("expected one await.resource error about %q, got %v", tt.want, errs)
+				}
+			})
+		}
 	}
 }
 
