@@ -1,0 +1,21 @@
+name: ready.resource example
+description: |
+  A unit is ready when a resource is available: an HTTP endpoint answering 2xx,
+  a TCP port or unix socket accepting connections, or an existing file.
+  Same URLs as await.resource, but declared on the unit that provides the
+  resource and valid for all its dependents.
+units:
+  web:
+    description: Web server, ready when it answers
+    ready:
+      resource: http://localhost:8000/
+      timeout: 60s
+    container:
+      image: docker.io/crccheck/hello-world
+      ports:
+        - "8000:8000"
+  client:
+    description: Starts only when web answers
+    depends_on: [web]
+    host:
+      command: echo "web is up"

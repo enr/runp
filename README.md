@@ -172,8 +172,8 @@ When running Podman in rootless mode, `--volumes-from` can fail with a "containe
 units:
   data:
     ready:
-      # ready when the container accepts connections...
-      cmd: "nc -z localhost 8080"
+      # ready when the container accepts connections (or answers, with an http:// URL)...
+      resource: tcp://localhost:8080/
       # ...or, if it exposes no port, after a short fixed delay:
       # delay: 5s
     container:

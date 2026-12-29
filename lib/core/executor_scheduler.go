@@ -161,6 +161,14 @@ func (e *RunpfileExecutor) validateBeforeStart(skipped map[string]bool) error {
 		}
 		return fmt.Errorf("cannot start: %d invalid duration(s)", len(errs))
 	}
+	// An invalid resource would otherwise fail its unit after others started,
+	// or be taken as available (impatient, on an unsupported scheme).
+	if errs := validateResources(activeUnits(e.rf, skipped), true); len(errs) > 0 {
+		for _, err := range errs {
+			ui.WriteLinef("%v", err)
+		}
+		return fmt.Errorf("cannot start: %d invalid resource(s)", len(errs))
+	}
 	// A missing env_file would otherwise fail its unit after others started.
 	if errs := validateUnitEnvFiles(activeUnits(e.rf, skipped), true); len(errs) > 0 {
 		for _, err := range errs {

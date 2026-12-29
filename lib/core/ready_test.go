@@ -4,8 +4,13 @@
 package core
 
 import (
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -197,7 +202,86 @@ func TestAwaitReady_Cmd_SucceedsAfterRetry(t *testing.T) {
 	}
 }
 
-// --- Priority: Output > Cmd > Delay ---
+// --- AwaitReady: ready.resource ---
+
+func TestAwaitReady_Resource_TCP(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	rc := ReadyCondition{Resource: "tcp4://" + l.Addr().String() + "/", Timeout: "5s"}
+	if !rc.IsSet() {
+		t.Error("ReadyCondition with Resource should be set")
+	}
+	if err := AwaitReady(rc, nil, nil, testLogger); err != nil {
+		t.Fatalf("expected nil for a listening port, got %v", err)
+	}
+}
+
+func TestAwaitReady_Resource_HTTPWaitsFor2xx(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) < 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+	rc := ReadyCondition{Resource: srv.URL + "/health", Timeout: "10s"}
+	if err := AwaitReady(rc, nil, nil, testLogger); err != nil {
+		t.Fatalf("expected nil once the endpoint is healthy, got %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Errorf("got %d requests, want 2 (503, then 200)", got)
+	}
+}
+
+func TestAwaitReady_Resource_Timeout(t *testing.T) {
+	missing := "file://" + t.TempDir() + "/missing"
+	// A zero timeout must not mean "wait forever".
+	for _, timeout := range []string{"100ms", "0s"} {
+		rc := ReadyCondition{Resource: missing, Timeout: timeout}
+		if err := AwaitReady(rc, nil, nil, testLogger); err == nil {
+			t.Errorf("timeout %s: expected an error for a missing resource", timeout)
+		}
+	}
+}
+
+func TestAwaitReady_Resource_ProcessExits(t *testing.T) {
+	rc := ReadyCondition{Resource: "file://" + t.TempDir() + "/missing", Timeout: "30s"}
+	for _, exitErr := range []error{nil, errors.New("exit status 1")} {
+		exited := make(chan error, 1)
+		exited <- exitErr
+		start := time.Now()
+		if err := AwaitReady(rc, nil, exited, testLogger); !errors.Is(err, exitErr) {
+			t.Errorf("exit error %v: got %v", exitErr, err)
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Error("the wait must end when the process exits")
+		}
+	}
+}
+
+func TestAwaitReady_Resource_UnsupportedScheme(t *testing.T) {
+	rc := ReadyCondition{Resource: "ftp://localhost/", Timeout: "5s"}
+	if err := AwaitReady(rc, nil, nil, testLogger); err == nil {
+		t.Error("expected an error for an unsupported scheme")
+	}
+}
+
+// --- Priority: Output > Cmd > Resource > Delay ---
+
+func TestAwaitReady_Priority_Resource(t *testing.T) {
+	missing := "file://" + t.TempDir() + "/missing"
+	rc := ReadyCondition{Cmd: "true", Resource: missing, Timeout: "5s"}
+	if err := AwaitReady(rc, nil, nil, testLogger); err != nil {
+		t.Errorf("Cmd should take priority over Resource; got %v", err)
+	}
+	rc = ReadyCondition{Resource: missing, Delay: "1ms", Timeout: "100ms"}
+	if err := AwaitReady(rc, nil, nil, testLogger); err == nil {
+		t.Error("Resource should take priority over Delay")
+	}
+}
 
 func TestAwaitReady_Priority_OutputOverCmd(t *testing.T) {
 	// Both Output and Cmd are set; Output takes priority.

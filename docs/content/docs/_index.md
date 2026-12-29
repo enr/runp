@@ -235,7 +235,7 @@ Unknown keys are reported with the line, the section and the closest valid key:
 Exit codes:
 
 - `0` — file is valid
-- `1` — validation errors found (missing process type, invalid unit name, undeclared variable, unknown `depends_on` reference, cycle)
+- `1` — validation errors found (missing process type, invalid unit name, undeclared variable, unknown `depends_on` reference, cycle, invalid `await.resource` or `ready.resource`)
 - `2` — file cannot be loaded (not found or invalid YAML)
 
 Warnings do not change the exit code. They report OS or runp-version preconditions that would skip a unit on
@@ -538,6 +538,8 @@ units:
   db:
     ready:
       cmd: "pg_isready -h localhost"
+      # or, without tools on the host:
+      # resource: tcp://localhost:5432/
     container:
       image: postgres:15
       ports: ["5432:5432"]
@@ -619,7 +621,8 @@ If the resource is not available within the timeout, the unit fails to start: as
 started, runp stops the units already running and exits with an error.
 
 Supported resources: `file:///path`, `tcp://host:port/` (also `tcp4`, `tcp6`), `unix:///path/to/socket`,
-`http://` and `https://` URLs.
+`http://` and `https://` URLs. Malformed URLs and unsupported schemes are reported by `runp validate`, and by
+`runp up` before any unit starts.
 
 ``` yaml
 units:
@@ -704,9 +707,9 @@ process exits successfully. For long-running services this is undesirable — de
 start as soon as the service is up, not when it eventually stops.
 
 The `ready` block configures a readiness condition that tells runp when a unit
-is ready for its dependents to proceed. Three condition types are supported; at
+is ready for its dependents to proceed. Four condition types are supported; at
 most one should be set per unit. If multiple fields are set, `output` takes
-priority, then `cmd`, then `delay`.
+priority, then `cmd`, then `resource`, then `delay`.
 
 *ready.delay* — wait a fixed duration after the process starts:
 
@@ -763,6 +766,57 @@ units:
       command: ./consumer
 ```
 
+*ready.resource* — poll a resource every second; ready when it is available. No external tool (`curl`, `nc`) is
+needed, so it works the same way on every operating system:
+
+``` yaml
+units:
+  db:
+    description: Database (ready when the port accepts connections)
+    ready:
+      resource: tcp://localhost:5432/
+      timeout: 30s
+    container:
+      image: docker.io/postgres:alpine
+      ports:
+        - "5432:5432"
+      env:
+        POSTGRES_PASSWORD: pass
+  api:
+    description: App server (ready when its health endpoint responds)
+    depends_on: [db]
+    ready:
+      resource: http://localhost:8080/health
+      timeout: 60s
+    host:
+      command: ./api-server
+  consumer:
+    description: Consumer (starts after api health check passes)
+    depends_on: [api]
+    host:
+      command: ./consumer
+```
+
+The supported resources are the same as for [`await`](#app-waiting-for-another-resource):
+
+| Resource | Ready when |
+|---|---|
+| `http://host/path`, `https://host/path` | a GET request gets a 2xx response within one second |
+| `tcp://host:port/` (also `tcp4`, `tcp6`) | the port accepts connections |
+| `unix:///path/to/socket` | the socket accepts connections |
+| `file:///path` | the file exists |
+
+`runp validate` reports malformed URLs and unsupported schemes as errors.
+
+The resource is checked from the host running runp: for a container, use a published port. The container engine
+may accept TCP connections on a published port before the application inside is listening: when the application has
+an HTTP endpoint, prefer `http://` to `tcp://`.
+
+If the process exits while a `cmd`, `resource` or `delay` condition is pending, the unit is ready if it exited
+successfully and failed otherwise.
+
+The `ready` condition is evaluated only at startup: once the unit is ready, it is not checked again.
+
 > [!NOTE]
 > `ready` and `await` serve complementary roles:
 >
@@ -775,7 +829,8 @@ units:
 > Both can be used together on the same unit.
 
 If the `ready` condition of a unit fails or times out, the units depending on it are not started (see
-[Startup ordering with `depends_on`](#startup-ordering-with-depends_on)); a unit nobody depends on keeps running.
+[Startup ordering with `depends_on`](#startup-ordering-with-depends_on)), the units already running are stopped and runp
+exits with an error, even if no unit depends on it.
 
 ### Containers
 
