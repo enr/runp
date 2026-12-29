@@ -1,14 +1,15 @@
 name: ready conditions example
 description: |
-  Demonstrates the three ready_* conditions that control when a unit is
+  Demonstrates the ready.* conditions that control when a unit is
   considered "ready" for its dependents to start.
 
   Unlike `await` (which waits for an *external* resource before the unit's
   own process starts), `ready` determines when *this* unit signals to its
   dependents that they may proceed.
 
-  Three condition types are supported — at most one should be set per unit;
-  if multiple are set, Output takes priority, then Cmd, then Delay.
+  Four condition types are supported — at most one should be set per unit;
+  if multiple are set, output takes priority, then cmd, then resource, then
+  delay. See Runpfile-ready-resource.yml for ready.resource.
 
   Manual test commands:
     runp up   --file examples/Runpfile-ready.yml

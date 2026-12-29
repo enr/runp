@@ -28,6 +28,7 @@ func (r *ValidationResult) Valid() bool {
 //   - variable references that are not declared in the vars section
 //   - circular variable references in the vars section
 //   - invalid durations (stop_timeout, await.timeout, ready.delay/timeout)
+//   - ready.resource URLs that are malformed or have an unsupported scheme
 //   - env_file entries that are missing (unless optional) or malformed
 //
 // Warnings (informational, do not fail validation):
@@ -45,6 +46,7 @@ func ValidateRunpfile(rf *Runpfile) ValidationResult {
 	result.Errors = append(result.Errors, validateDependsOn(rf)...)
 	result.Errors = append(result.Errors, validateEnvFiles(rf)...)
 	result.Errors = append(result.Errors, validateDurations(rf, false)...)
+	result.Errors = append(result.Errors, validateReadyResources(rf, false)...)
 
 	result.Warnings = append(result.Warnings, collectPreconditionWarnings(rf)...)
 	result.Warnings = append(result.Warnings, collectAwaitWarnings(rf)...)
@@ -78,10 +80,11 @@ var implicitVars = map[string]bool{
 var expandedFields = map[string]bool{
 	"env_file[].path": true,
 
-	"ready.delay":   true,
-	"ready.output":  true,
-	"ready.cmd":     true,
-	"ready.timeout": true,
+	"ready.delay":    true,
+	"ready.output":   true,
+	"ready.cmd":      true,
+	"ready.resource": true,
+	"ready.timeout":  true,
 
 	"host.command":        true,
 	"host.executable":     true,
@@ -355,9 +358,37 @@ func unitDurationErrors(name string, unit *RunpUnit, resolved bool) []error {
 	if rc.Timeout == "" {
 		timeout, timeoutOK = defaultReadyTimeout, true
 	}
-	// Output and Cmd take priority over Delay, which is then unused.
-	if delayOK && timeoutOK && rc.Output == "" && rc.Cmd == "" && delay >= timeout {
+	if delayOK && timeoutOK && rc.usesDelay() && delay >= timeout {
 		errs = append(errs, fmt.Errorf("unit %q: ready.delay %s is not shorter than ready.timeout %s: the unit can never be ready", name, delay, timeout))
+	}
+	return errs
+}
+
+// validateReadyResources checks the ready.resource URL of every unit. resolved
+// has the same meaning as in validateDurations.
+func validateReadyResources(rf *Runpfile, resolved bool) []error {
+	unitNames := make([]string, 0, len(rf.Units))
+	for name := range rf.Units {
+		unitNames = append(unitNames, name)
+	}
+	sort.Strings(unitNames)
+
+	var errs []error
+	for _, name := range unitNames {
+		unit := rf.Units[name]
+		if unit == nil {
+			continue
+		}
+		resource := unit.Ready.Resource
+		if resolved {
+			resource = unit.Ready.expand(unit.vars).Resource
+		}
+		if resource == "" || (!resolved && varsRegexp.MatchString(resource)) {
+			continue
+		}
+		if err := checkResourceURL(resource); err != nil {
+			errs = append(errs, fmt.Errorf("unit %q: invalid ready.resource %q: %w", name, resource, err))
+		}
 	}
 	return errs
 }
